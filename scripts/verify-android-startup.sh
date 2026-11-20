@@ -54,7 +54,9 @@ echo "[android-startup] App PID: $app_pid"
 
 ready=false
 for attempt in $(seq 1 90); do
-  run_required 'Read startup log' adb logcat -d -v brief > "$current_log"
+  # 模拟器偶尔会让 adb 短暂掉线，先等设备回来再读日志（仍然必须读到启动标记才算通过）
+  timeout 60 adb wait-for-device || true
+  adb logcat -d -v brief > "$current_log" || { sleep 2; continue; }
   if grep -Fq '[xingya] startup-ready AdventureMapScene' "$current_log"; then
     ready=true
     break
