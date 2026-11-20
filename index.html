@@ -5,6 +5,22 @@
     <link rel="icon" href="/app-icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <title>星芽奇旅 - 探索学习岛</title>
+    <script>
+      // Android 8.0 投影的系统 WebView 是 Chrome 62，不支持 setTransform(DOMMatrix) 的单参数写法，
+      // Phaser 3.80 在生成纹理时会这样调用，需降级成 6 个数字参数，否则游戏初始化直接抛错。
+      (function () {
+        var proto = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype
+        if (!proto || proto.__setTransformShim) return
+        var original = proto.setTransform
+        proto.setTransform = function (a, b, c, d, e, f) {
+          if (arguments.length === 1 && a && typeof a === 'object') {
+            return original.call(this, a.a, a.b, a.c, a.d, a.e, a.f)
+          }
+          return original.apply(this, arguments)
+        }
+        proto.__setTransformShim = true
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
