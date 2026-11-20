@@ -1,0 +1,58 @@
+name: projector-apk
+
+# 专门用于“投影/电视老 WebView”的兼容包：低语法目标 + 白屏错误显影。
+# 与主构建 android-apk.yml 互不影响。
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/projector-webview
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: 安装 legacy 插件（老内核兜底，失败则只做语法降级）
+        continue-on-error: true
+        run: npm i -D --no-audit --no-fund @vitejs/plugin-legacy terser
+      - name: 构建兼容版前端
+        run: npx vite build --config vite.projector.config.ts
+      - run: npx cap sync android
+      - name: 构建 APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/*.apk ../baby-study-projector.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: baby-study-projector-apk
+          path: baby-study-projector.apk
+      - name: 发布预览版（可直接下载）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="$(node -p "require('./package.json').version")"
+          TAG="projector-v$V"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" baby-study-projector.apk --clobber
+          else
+            gh release create "$TAG" baby-study-projector.apk \
+              --title "投影兼容版 v$V" \
+              --notes "降低 JS 语法目标 + 白屏错误显示，面向老 WebView 的投影/电视" \
+              --prerelease \
+              --target "${{ github.sha }}"
+          fi

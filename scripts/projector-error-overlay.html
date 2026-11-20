@@ -1,0 +1,31 @@
+<script>
+(function () {
+  function render(title, detail) {
+    try {
+      var box = document.getElementById('cap-error-overlay');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'cap-error-overlay';
+        box.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;background:#FFF8E1;color:#7a2d00;font:16px/1.6 sans-serif;padding:24px;overflow:auto;white-space:pre-wrap;';
+        (document.body || document.documentElement).appendChild(box);
+      }
+      box.textContent = '【星芽奇旅 投影兼容版诊断】\n\n' + title + '\n\n' + detail;
+    } catch (e) {}
+  }
+  window.addEventListener('error', function (e) {
+    var msg = e && e.message ? e.message : '未知脚本错误';
+    var where = (e && e.filename ? e.filename : '') + ' 行 ' + (e && e.lineno ? e.lineno : '?');
+    render(msg, where + '\n' + (e && e.error && e.error.stack ? e.error.stack : ''));
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e && e.reason;
+    render('Promise 未捕获异常', r && (r.stack || r.message) ? (r.stack || r.message) : String(r));
+  });
+  window.setTimeout(function () {
+    var root = document.getElementById('root');
+    if (!root || root.childNodes.length === 0) {
+      render('页面 8 秒内没有渲染出任何内容', '能执行到这一步说明 WebView 肯跑脚本，问题在渲染或资源加载。把这张图发给开发者。');
+    }
+  }, 8000);
+})();
+</script>
