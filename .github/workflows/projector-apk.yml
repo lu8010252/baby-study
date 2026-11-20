@@ -64,7 +64,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          V="$(node -p "require('./package.json').version')"
+          V=$(node -p "require('./package.json').version")
           TAG="projector-v$V"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" baby-study-projector.apk --clobber
