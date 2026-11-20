@@ -27,24 +27,12 @@ jobs:
       - name: Read version
         id: v
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Build APK
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Build APK（仓库内固定签名，可覆盖安装）
         working-directory: android
         run: |
           chmod +x gradlew
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
-            ./gradlew assembleRelease
-            cp app/build/outputs/apk/release/*.apk "../baby-study-v${{ steps.v.outputs.version }}.apk"
-          else
-            ./gradlew assembleDebug
-            cp app/build/outputs/apk/debug/*.apk "../baby-study-v${{ steps.v.outputs.version }}.apk"
-          fi
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/*.apk "../baby-study-v${{ steps.v.outputs.version }}.apk"
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}

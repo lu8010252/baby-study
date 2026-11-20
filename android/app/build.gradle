@@ -25,6 +25,13 @@ android {
         }
     }
     signingConfigs {
+        // 仓库内固定的调试密钥（标准口令 android），保证每次构建签名一致、可覆盖安装
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
         if (releaseSigningConfigured) {
             release {
                 storeFile file(releaseStorePath)
