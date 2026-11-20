@@ -39,7 +39,7 @@ jobs:
         run: |
           V="${{ steps.v.outputs.version }}"
           APK="baby-study-v$V.apk"
-          NOTES="宝贝学习乐园 v$V（应用内设置页可见版本号）"
+          NOTES="宝贝学习乐园 v$V（版本号：应用内地图左下角和设置页可见）；提交：${{ github.sha }}"
           if gh release view "v$V" >/dev/null 2>&1; then
             gh release upload "v$V" "$APK" --clobber
           else
