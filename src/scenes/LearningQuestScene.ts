@@ -27,6 +27,10 @@ export class LearningQuestScene extends Phaser.Scene {
   private answering = false
   private hintShown = false
   private sessionComplete = false
+  private focus: 'options' | 'header' = 'options'
+  private headerIndex = 1
+  private backButton!: Phaser.GameObjects.Text
+  private listenButton!: Phaser.GameObjects.Text
 
   constructor() {
     super({ key: 'LearningQuestScene' })
@@ -37,7 +41,7 @@ export class LearningQuestScene extends Phaser.Scene {
   }
 
   create() {
-    inputManager.setControlProfile(CONTROL_PROFILES.question)
+    inputManager.setControlProfile(CONTROL_PROFILES.learningQuestion)
     const { width, height } = this.scale
     this.definition = getLearningModule(this.moduleId)
     this.cameras.main.setBackgroundColor('#FFFFFF')
@@ -56,7 +60,7 @@ export class LearningQuestScene extends Phaser.Scene {
       color: '#527485',
       fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif',
     }).setOrigin(0.5)
-    const listenButton = this.add.text(width - 110, 42, '听一听', {
+    this.listenButton = this.add.text(width - 110, 42, '听一听', {
       fontSize: '17px',
       color: '#FFFFFF',
       fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif',
@@ -64,7 +68,10 @@ export class LearningQuestScene extends Phaser.Scene {
       backgroundColor: this.definition.accentHex,
       padding: { x: 18, y: 10 },
     }).setOrigin(0.5).setInteractive({ useHandCursor: true })
-    listenButton.on('pointerdown', () => this.playCurrentQuestion())
+    this.listenButton.on('pointerdown', () => this.playCurrentQuestion())
+    this.add.text(width / 2, height - 22, '左右键选答案 · 确认作答 · 往上可选“听一听”重听题目', {
+      fontSize: '15px', color: '#8AA0AB', fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif',
+    }).setOrigin(0.5)
 
     this.imageDisplay = this.add.image(width / 2, 245, 'star')
       .setDisplaySize(156, 156)
@@ -114,7 +121,7 @@ export class LearningQuestScene extends Phaser.Scene {
   }
 
   private createBackButton() {
-    const button = this.add.text(72, 42, '学习馆', {
+    const button = this.backButton = this.add.text(72, 42, '学习馆', {
       fontSize: '17px',
       color: '#314B59',
       fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif',
@@ -141,6 +148,7 @@ export class LearningQuestScene extends Phaser.Scene {
     this.optionButtons.forEach((button) => button.destroy())
     this.optionButtons = []
     this.selectedIndex = 0
+    this.focus = 'options'
     this.currentQuestion = this.shuffleOptions(this.questionOrder[this.questionIndex % this.questionOrder.length])
     this.questionIndex += 1
     this.renderVisual(this.currentQuestion)
@@ -155,6 +163,7 @@ export class LearningQuestScene extends Phaser.Scene {
       this.optionButtons.push(this.createOptionButton(startX + index * spacing, withImages ? 560 : 565, option, index, image))
     })
     this.updateSelection(0)
+    this.updateHeaderFocus()
     if (this.currentQuestion.autoPlay) {
       const requested = this.currentQuestion
       this.time.delayedCall(420, () => {
@@ -247,11 +256,31 @@ export class LearningQuestScene extends Phaser.Scene {
       if (action === GameAction.CONFIRM) this.resetSession()
       return
     }
+    if (this.focus === 'header') {
+      if (action === GameAction.LEFT || action === GameAction.RIGHT) this.headerIndex = this.headerIndex === 0 ? 1 : 0
+      else if (action === GameAction.DOWN) this.focus = 'options'
+      else if (action === GameAction.CONFIRM) {
+        if (this.headerIndex === 0) this.returnToHub()
+        else this.playCurrentQuestion()
+        return
+      }
+      this.updateSelection(this.selectedIndex)
+      this.updateHeaderFocus()
+      return
+    }
     if (this.answering) return
-    if (action === GameAction.LEFT || action === GameAction.UP) {
+    if (action === GameAction.UP) {
+      // 遥控器往上:从选项移到顶栏的“听一听”(再按左键可选“学习馆”)
+      this.focus = 'header'
+      this.headerIndex = 1
+      this.updateSelection(this.selectedIndex)
+      this.updateHeaderFocus()
+      return
+    }
+    if (action === GameAction.LEFT) {
       this.updateSelection(Math.max(0, this.selectedIndex - 1))
     }
-    if (action === GameAction.RIGHT || action === GameAction.DOWN) {
+    if (action === GameAction.RIGHT) {
       this.updateSelection(Math.min(this.optionButtons.length - 1, this.selectedIndex + 1))
     }
     if (action === GameAction.CONFIRM) this.checkAnswer()
@@ -267,10 +296,20 @@ export class LearningQuestScene extends Phaser.Scene {
     this.selectedIndex = index
     this.optionButtons.forEach((button, buttonIndex) => {
       const background = button.getAt(0) as Phaser.GameObjects.Rectangle
-      const selected = buttonIndex === index
+      const selected = this.focus === 'options' && buttonIndex === index
       background.setStrokeStyle(3, selected ? this.definition.accentColor : 0xB4C9D2)
       button.setScale(selected ? 1.06 : 1)
     })
+  }
+
+  private updateHeaderFocus() {
+    const active = this.focus === 'header'
+    const style = (button: Phaser.GameObjects.Text, on: boolean, base: string) => {
+      button.setScale(on ? 1.12 : 1)
+      button.setStyle({ backgroundColor: on ? '#FFD98A' : base, color: on ? '#7A4A17' : base === '#FFFFFF' ? '#314B59' : '#FFFFFF' })
+    }
+    style(this.backButton, active && this.headerIndex === 0, '#FFFFFF')
+    style(this.listenButton, active && this.headerIndex === 1, this.definition.accentHex)
   }
 
   private checkAnswer() {

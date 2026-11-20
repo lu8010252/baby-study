@@ -18,6 +18,11 @@ export const CONTROL_PROFILES = {
     keyboardHint: '键盘：方向键选择 · Enter 确认 · 数字键直选 · Esc 返回',
     gamepadHint: '手柄：十字键选择 · A 确认 · X/Y/L1/R1 直选 · B 返回',
   },
+  learningQuestion: {
+    id: 'learning-question', direction: 'none', buttons: [],
+    keyboardHint: '键盘：←→选择 · Enter 确认 · ↑选“听一听” · 数字键直选 · Esc 返回',
+    gamepadHint: '手柄：十字键选择 · 上键选“听一听” · A 确认 · X/Y/L1/R1 直选 · B 返回',
+  },
   reward: {
     id: 'reward', direction: 'none', buttons: [],
     keyboardHint: '键盘：Enter 继续 · Esc 返回地图',

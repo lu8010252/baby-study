@@ -5,14 +5,16 @@ import {
   buildCommonQuestions,
   buildNumberQuestions,
   buildLogicQuestions,
+  buildPinyinParkQuestions,
   buildPoemQuestions,
+  EXTRA_BANKS,
   buildShapeQuestions,
   collectPackEmoji,
 } from './learningPacks.ts'
 
 export type LearningModuleId =
   | 'pinyin' | 'hanzi' | 'english-word' | 'english-phrase' | 'poetry'
-  | 'abc' | 'number' | 'poem' | 'common' | 'shape' | 'logic'
+  | 'abc' | 'number' | 'poem' | 'common' | 'shape' | 'logic' | 'pinyin-park'
 
 export interface LearningImageAsset {
   key: string
@@ -86,11 +88,12 @@ export interface LearningModuleDefinition {
   /** 学习馆卡片底部的说明 */
   bankLabel?: string
   /** 进入答题前先看的学习页:字母卡 / 数字卡 / 古诗朗读 */
-  browse?: 'letters' | 'numbers' | 'poems'
+  browse?: 'letters' | 'numbers' | 'poems' | 'pinyin'
 }
 
 export const LEARNING_MODULE_ORDER: LearningModuleId[] = [
   'abc',
+  'pinyin-park',
   'number',
   'common',
   'shape',
@@ -141,11 +144,26 @@ function createQuestionBank(prefix: string, seeds: LearningQuestionSeed[]): Lear
 }
 
 export const LEARNING_MODULES: Record<LearningModuleId, LearningModuleDefinition> = {
+  'pinyin-park': {
+    id: 'pinyin-park',
+    shortName: 'ā',
+    name: '拼音乐园',
+    description: '认识声母、韵母，看图、听音找拼音',
+    accentColor: 0x5B6ED6,
+    accentHex: '#5B6ED6',
+    sessionQuestions: 5,
+    minBand: 'toddler',
+    questions: [],
+    buildQuestions: buildPinyinParkQuestions,
+    bankLabel: '声母 · 韵母 · 整体认读',
+    browse: 'pinyin',
+  },
   pinyin: {
     id: 'pinyin',
     shortName: '拼',
     name: '拼音小耳朵',
     description: '看图、听音，找到正确拼音',
+    bankLabel: '50+ 个词语拼音',
     accentColor: 0xD7567F,
     accentHex: '#D7567F',
     sessionQuestions: 5,
@@ -174,6 +192,7 @@ export const LEARNING_MODULES: Record<LearningModuleId, LearningModuleDefinition
     shortName: '字',
     name: '汉字小屋',
     description: '从图片里认识常用汉字',
+    bankLabel: '50+ 个汉字 · 看图听音',
     accentColor: 0x3F8DE3,
     accentHex: '#3F8DE3',
     sessionQuestions: 5,
@@ -202,6 +221,7 @@ export const LEARNING_MODULES: Record<LearningModuleId, LearningModuleDefinition
     shortName: 'A',
     name: '英语单词岛',
     description: '看图认识身边的英文单词',
+    bankLabel: '70+ 个单词 · 看图听音',
     accentColor: 0x36A968,
     accentHex: '#36A968',
     sessionQuestions: 5,
@@ -260,6 +280,7 @@ export const LEARNING_MODULES: Record<LearningModuleId, LearningModuleDefinition
     shortName: '诗',
     name: '古诗小灯',
     description: '从名篇名句里找回缺少的字',
+    bankLabel: '40+ 句名句填字',
     accentColor: 0x8B5FBF,
     accentHex: '#8B5FBF',
     sessionQuestions: 5,
@@ -376,7 +397,9 @@ export function getLearningModule(moduleId: LearningModuleId) {
 
 
 export function getQuestionBank(module: LearningModuleDefinition, band: AgeBandId): LearningQuestion[] {
-  return module.buildQuestions ? module.buildQuestions(band) : module.questions
+  const base = module.buildQuestions ? module.buildQuestions(band) : module.questions
+  const extra = EXTRA_BANKS[module.id]
+  return extra ? [...base, ...extra()] : base
 }
 
 // 形状图由 Graphics 现画,key 形如 shape-circle-red,不走图片加载。

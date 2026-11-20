@@ -31,7 +31,7 @@ function checkQuestion(moduleName: string, question: ReturnType<typeof getQuesti
   for (const clip of [...(question.audio ?? []), ...(question.successAudio ?? [])]) {
     assert.ok(existsSync(publicFile(`audio/${clip}.mp3`)), `${moduleName}: ${question.id} references missing clip ${clip}`)
   }
-  if (question.autoPlay) assert.ok(question.audio?.length, `${question.id} autoPlay needs audio clips`)
+  if (question.autoPlay) assert.ok(question.audio?.length || question.spokenText.trim(), `${question.id} autoPlay needs audio clips or speech text`)
 }
 
 for (const moduleId of LEARNING_MODULE_ORDER) {

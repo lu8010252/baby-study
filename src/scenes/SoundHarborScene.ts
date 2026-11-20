@@ -18,6 +18,8 @@ export class SoundHarborScene extends Phaser.Scene {
   private activity: PinyinActivity = 'listen'
   private level = 1
   private answering = false
+  private listenFocused = false
+  private listenButton!: Phaser.GameObjects.Text
   private hintShown = false
 
   constructor() {
@@ -63,7 +65,7 @@ export class SoundHarborScene extends Phaser.Scene {
       fontSize: '94px',
     }).setOrigin(0.5)
 
-    const listenButton = this.add.text(width / 2, 355, '再听一次', {
+    const listenButton = this.listenButton = this.add.text(width / 2, 355, '再听一次', {
       fontSize: '22px',
       color: '#A53460',
       fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif',
@@ -82,6 +84,7 @@ export class SoundHarborScene extends Phaser.Scene {
     }).setOrigin(0.5).setAlpha(0)
 
     this.cleanupInput = inputManager.onInput((action) => this.handleInput(action))
+    this.listenFocused = false
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       inputManager.setControlProfile(null)
       this.cleanupInput?.()
@@ -127,6 +130,17 @@ export class SoundHarborScene extends Phaser.Scene {
     }
     if (this.answering) return
 
+    // 遥控器:往上选“再听一次”,确认重听,往下回到选项
+    if (this.listenFocused) {
+      if (action === GameAction.CONFIRM) this.replaySound()
+      else if (action === GameAction.DOWN || action === GameAction.LEFT || action === GameAction.RIGHT) this.setListenFocus(false)
+      return
+    }
+    if (action === GameAction.UP) {
+      this.setListenFocus(true)
+      return
+    }
+
     switch (action) {
       case GameAction.LEFT:
         this.updateSelection(Math.max(0, this.selectedIndex - 1))
@@ -144,6 +158,13 @@ export class SoundHarborScene extends Phaser.Scene {
         this.selectNumberAction(action)
         break
     }
+  }
+
+  private setListenFocus(on: boolean) {
+    this.listenFocused = on
+    this.listenButton.setScale(on ? 1.12 : 1)
+    this.listenButton.setStyle({ backgroundColor: on ? '#FFD98A' : '#FFFFFF' })
+    this.updateSelection(this.selectedIndex)
   }
 
   private selectNumberAction(action: GameAction) {
@@ -210,7 +231,7 @@ export class SoundHarborScene extends Phaser.Scene {
     this.selectedIndex = index
     this.optionButtons.forEach((button, buttonIndex) => {
       const background = button.getAt(0) as Phaser.GameObjects.Rectangle
-      const selected = buttonIndex === index
+      const selected = !this.listenFocused && buttonIndex === index
       background.setStrokeStyle(3, selected ? 0xA53460 : 0xE4AAC0)
       button.setScale(selected ? 1.08 : 1)
     })

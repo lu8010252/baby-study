@@ -4,11 +4,13 @@ import { bandAtLeast, type AgeBandId } from '../config/ageBands'
 import { emojiKey } from '../config/emoji'
 import { getLearningModule, type LearningModuleId } from '../config/learningContent'
 import { LETTERS } from '../config/packs/letters'
+import { PINYIN_KIND_LABEL } from '../config/packs/pinyin'
+import { pinyinEntriesFor } from '../config/learningPacks'
 import { GameAction, inputManager } from '../input/InputManager'
 import { CONTROL_PROFILES } from '../input/controlProfiles'
 import { useGameStore } from '../store/gameStore'
 
-export type BrowseKind = 'letters' | 'numbers'
+export type BrowseKind = 'letters' | 'numbers' | 'pinyin'
 
 interface BrowseCard {
   glyph: string
@@ -27,6 +29,17 @@ const COUNT_ICONS = ['🍎', '🐟', '⭐', '🎈', '🚗', '🍓']
 const FONT = 'PingFang SC, Microsoft YaHei, sans-serif'
 
 function buildCards(kind: BrowseKind, band: AgeBandId): BrowseCard[] {
+  if (kind === 'pinyin') {
+    return pinyinEntriesFor(band).map((entry) => ({
+      glyph: entry.symbol,
+      title: `${PINYIN_KIND_LABEL[entry.kind]} · ${entry.word}  ${entry.wordPinyin}`,
+      subtitle: entry.tip,
+      imageKey: emojiKey(entry.emoji),
+      audio: [],
+      fallbackText: `${entry.say}。${entry.word}`,
+      language: 'zh-CN' as const,
+    }))
+  }
   if (kind === 'letters') {
     return LETTERS.map((entry) => ({
       glyph: `${entry.letter}${entry.letter.toLowerCase()}`,
@@ -145,7 +158,7 @@ export class CardBrowseScene extends Phaser.Scene {
     this.pageText.setText(`${this.index + 1} / ${this.cards.length}`)
 
     this.dynamic.push(this.add.text(width / 2 - 215, 320, card.glyph, {
-      fontSize: card.glyph.length > 2 ? '170px' : '230px', color: module.accentHex, fontFamily: 'Arial, sans-serif', fontStyle: 'bold',
+      fontSize: card.glyph.length > 3 ? '130px' : card.glyph.length > 1 ? '170px' : '230px', color: module.accentHex, fontFamily: 'Arial, sans-serif', fontStyle: 'bold',
     }).setOrigin(0.5))
     if (card.count && card.count > 1) {
       const total = card.count
@@ -183,6 +196,10 @@ export class CardBrowseScene extends Phaser.Scene {
   private playCurrent() {
     if (useGameStore.getState().isMuted) return
     const card = this.cards[this.index]
+    if (card.audio.length === 0) {
+      audioManager.speak(card.fallbackText, 0.75, 1, card.language)
+      return
+    }
     void audioManager.playClips(card.audio, { text: card.fallbackText, language: card.language })
   }
 

@@ -3,7 +3,9 @@
 import { bandAtLeast, type AgeBandId } from './ageBands.ts'
 import { emojiKey } from './emoji.ts'
 import { COMMON_ITEMS, type CommonGroup, type CommonItem } from './packs/common.ts'
+import { ENGLISH_NAMES, HANZI_EXTRA, POETRY_EXTRA } from './packs/extras.ts'
 import { LETTERS } from './packs/letters.ts'
+import { PINYIN_ENTRIES, type PinyinEntry } from './packs/pinyin.ts'
 import { POEMS } from './packs/poems.ts'
 import { COLORS, SHAPES, shapeKey } from './shapes.ts'
 import type { LearningQuestion } from './learningContent.ts'
@@ -39,6 +41,9 @@ export function collectPackEmoji(): string[] {
   SORT_GROUPS.forEach((group) => group.list.forEach((emoji) => all.add(emoji)))
   LETTERS.forEach((letter) => all.add(letter.emoji))
   COMMON_ITEMS.forEach((item) => all.add(item.emoji))
+  PINYIN_ENTRIES.forEach((entry) => all.add(entry.emoji))
+  HANZI_EXTRA.forEach((seed) => all.add(seed.emoji))
+  POETRY_EXTRA.forEach((seed) => all.add(seed.emoji))
   return [...all]
 }
 
@@ -405,4 +410,152 @@ export function buildLogicQuestions(band: AgeBandId): LearningQuestion[] {
     }
   }
   return out
+}
+
+
+// ---------- 拼音乐园:声母 / 韵母 / 整体认读 ----------
+export function pinyinLevel(band: AgeBandId): 0 | 1 | 2 {
+  return bandAtLeast(band, 'senior') ? 2 : bandAtLeast(band, 'preschool') ? 1 : 0
+}
+
+export function pinyinEntriesFor(band: AgeBandId): PinyinEntry[] {
+  const level = pinyinLevel(band)
+  return PINYIN_ENTRIES.filter((entry) => entry.level <= level)
+}
+
+export function buildPinyinParkQuestions(band: AgeBandId): LearningQuestion[] {
+  const entries = pinyinEntriesFor(band)
+  const out: LearningQuestion[] = []
+  for (const kind of ['initial', 'final', 'whole'] as const) {
+    const pool = entries.filter((entry) => entry.kind === kind)
+    if (pool.length < 3) continue
+    const symbols = pool.map((entry) => entry.symbol)
+    for (const entry of pool) {
+      out.push(question({
+        id: `pinyin-park-ear-${entry.symbol}`,
+        imageKey: emojiKey(LISTEN_ICON),
+        prompt: '听一听，这是哪个拼音？',
+        clue: `${entry.symbol}：${entry.tip}`,
+        answer: entry.symbol,
+        options: choices(entry.symbol, symbols, eq),
+        spokenText: entry.say,
+        autoPlay: true,
+      }))
+      const first = entry.word.slice(0, 1)
+      const prompt = kind === 'initial' ? `「${entry.word}」的第一个字，声母是哪个？`
+        : kind === 'final' ? `「${entry.word}」的第一个字，韵母是哪个？`
+          : `「${entry.word}」的第一个字，是哪个整体认读音节？`
+      out.push(question({
+        id: `pinyin-park-see-${entry.symbol}`,
+        imageKey: emojiKey(entry.emoji),
+        prompt,
+        clue: `${entry.word} 读作 ${entry.wordPinyin}。${first} 的拼音是 ${entry.wordPinyin.split(' ')[0]}。`,
+        answer: entry.symbol,
+        options: choices(entry.symbol, symbols, eq),
+        spokenText: entry.word,
+      }))
+    }
+  }
+  return out
+}
+
+// ---------- 扩充题库(叠加在各模块原有题库之后) ----------
+function buildEnglishWordExtra(): LearningQuestion[] {
+  const items = COMMON_ITEMS.filter((item) => ENGLISH_NAMES[item.key])
+  const words = items.map((item) => ENGLISH_NAMES[item.key])
+  const out: LearningQuestion[] = []
+  for (const item of items) {
+    const word = ENGLISH_NAMES[item.key]
+    out.push(question({
+      id: `word-see-${item.key}`,
+      imageKey: emojiKey(item.emoji),
+      prompt: 'Which word means this?',
+      clue: `它是“${item.name}”。`,
+      answer: word,
+      options: choices(word, words, eq),
+      spokenText: word,
+      language: 'en-US',
+    }))
+    const picked = choices(item, items, (a, b) => a.key === b.key)
+    out.push(question({
+      id: `word-find-${item.key}`,
+      imageKey: emojiKey(item.emoji),
+      text: word,
+      prompt: `Find the ${word}!`,
+      clue: `${word} 就是“${item.name}”。`,
+      answer: word,
+      options: picked.map((entry) => ENGLISH_NAMES[entry.key]),
+      optionImages: picked.map((entry) => emojiKey(entry.emoji)),
+      spokenText: word,
+      language: 'en-US',
+      autoPlay: true,
+    }))
+  }
+  return out
+}
+
+function buildHanziExtra(): LearningQuestion[] {
+  const chars = HANZI_EXTRA.map((seed) => seed.char)
+  const out: LearningQuestion[] = []
+  for (const seed of HANZI_EXTRA) {
+    out.push(question({
+      id: `hanzi-see-${seed.char}`,
+      imageKey: emojiKey(seed.emoji),
+      prompt: '看图选汉字',
+      clue: seed.clue,
+      answer: seed.char,
+      options: choices(seed.char, chars, eq),
+      spokenText: seed.char,
+    }))
+    out.push(question({
+      id: `hanzi-ear-${seed.char}`,
+      imageKey: emojiKey(LISTEN_ICON),
+      prompt: '听一听，这是哪个字？',
+      clue: seed.clue,
+      answer: seed.char,
+      options: choices(seed.char, chars, eq),
+      spokenText: seed.char,
+      autoPlay: true,
+    }))
+  }
+  return out
+}
+
+function buildPinyinEarExtra(): LearningQuestion[] {
+  const seen = new Set<string>()
+  const unique = PINYIN_ENTRIES.filter((entry) => {
+    if (seen.has(entry.word)) return false
+    seen.add(entry.word)
+    return true
+  })
+  const spellings = unique.map((entry) => entry.wordPinyin)
+  return unique.map((entry) => question({
+    id: `pinyin-word-${entry.symbol}-${entry.word}`,
+    imageKey: emojiKey(entry.emoji),
+    prompt: '这是什么？选出它的拼音',
+    clue: `它的名字有 ${entry.word.length} 个字。`,
+    answer: entry.wordPinyin,
+    options: choices(entry.wordPinyin, spellings, eq),
+    spokenText: entry.word,
+  }))
+}
+
+function buildPoetryExtra(): LearningQuestion[] {
+  const answers = [...new Set(POETRY_EXTRA.map((seed) => seed.answer))]
+  return POETRY_EXTRA.map((seed, index) => question({
+    id: `poetry-line-${index + 1}`,
+    imageKey: emojiKey(seed.emoji),
+    prompt: seed.prompt,
+    clue: seed.clue,
+    answer: seed.answer,
+    options: choices(seed.answer, answers, eq),
+    spokenText: seed.line,
+  }))
+}
+
+export const EXTRA_BANKS: Partial<Record<string, () => LearningQuestion[]>> = {
+  'english-word': buildEnglishWordExtra,
+  hanzi: buildHanziExtra,
+  pinyin: buildPinyinEarExtra,
+  poetry: buildPoetryExtra,
 }
