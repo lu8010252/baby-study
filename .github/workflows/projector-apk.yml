@@ -24,11 +24,18 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: npm ci
+      - name: 环境信息
+        run: |
+          node -v > build.log
+          npm -v >> build.log
+          npx vite --version >> build.log 2>&1 || true
+      - name: npm ci
+        run: |
+          npm ci 2>&1 | tee -a build.log
       - name: 构建兼容版前端
         run: |
           set -o pipefail
-          npx vite build --config vite.projector.config.ts 2>&1 | tee build.log
+          npx vite build --config vite.projector.config.ts 2>&1 | tee -a build.log
       - name: cap sync
         run: |
           npx cap sync android 2>&1 | tee -a build.log
@@ -45,7 +52,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f build.log 2>/dev/null || true
           git commit -m "ci: projector 构建日志" || true
-          git push || true
+          git push origin HEAD:refs/heads/fix/projector-webview || true
       - uses: actions/upload-artifact@v7
         if: success()
         with:
