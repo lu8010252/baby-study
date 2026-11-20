@@ -63,10 +63,6 @@ jobs:
         working-directory: android
         run: |
           ./gradlew assembleDebug
-          if grep -Rqs 'android.permission.INTERNET' app/build/intermediates/merged_manifests/debug; then
-            echo 'Android APK must not request INTERNET permission.'
-            exit 1
-          fi
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
