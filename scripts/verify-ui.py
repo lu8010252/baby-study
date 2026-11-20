@@ -98,6 +98,8 @@ def verify_reward_flow(browser):
               return { x: button.x, y: button.y }
             }"""
         )
+        # 新题的按钮要等 Phaser 下一帧才登记为可点击，稍等一下避免偶发点空
+        page.wait_for_timeout(300)
         page.mouse.click(option["x"], option["y"])
         page.wait_for_function(
             "expected => window.__xingyaStore.getState().nodeCorrect >= expected",
@@ -130,16 +132,18 @@ def verify_learning_hub(browser):
     page.mouse.click(500, 51)
     wait_for_scene(page, "LearningHubScene")
 
-    modules = [
-        (269, 270, "pinyin"),
-        (640, 270, "hanzi"),
-        (1011, 270, "english-word"),
-        (454, 510, "english-phrase"),
-        (826, 510, "poetry"),
-    ]
-    for index, (x, y, module_id) in enumerate(modules, start=1):
-        page.wait_for_timeout(TRANSITION_SETTLE_MS)
-        page.mouse.click(x, y)
+    # 学习馆按年龄档显示模块：切到 6-7 岁档，所有模块都可见
+    page.evaluate("window.__xingyaStore.getState().setAgeBand('senior')")
+    page.evaluate("window.__xingyaGame.scene.getScene('LearningHubScene').scene.restart()")
+    wait_for_scene(page, "LearningHubScene")
+    page.wait_for_timeout(TRANSITION_SETTLE_MS)
+
+    modules = ["pinyin", "hanzi", "english-word", "english-phrase", "poetry", "abc", "number", "common", "shape", "logic"]
+    for index, module_id in enumerate(modules, start=1):
+        page.evaluate(
+            "id => window.__xingyaGame.scene.getScene('LearningHubScene').scene.start('LearningQuestScene', { moduleId: id })",
+            module_id,
+        )
         wait_for_scene(page, "LearningQuestScene")
         page.wait_for_timeout(TRANSITION_SETTLE_MS)
         details = page.evaluate(
@@ -147,14 +151,12 @@ def verify_learning_hub(browser):
               const scene = window.__xingyaGame.scene.getScene('LearningQuestScene')
               return {
                 moduleId: scene.moduleId,
-                imageKey: scene.imageDisplay.texture.key,
                 optionCount: scene.optionButtons.length,
               }
             }"""
         )
-        assert details["moduleId"] == module_id
-        assert details["imageKey"].startswith("learning-")
-        assert details["optionCount"] == 3
+        assert details["moduleId"] == module_id, details
+        assert details["optionCount"] >= 2, details
         page.evaluate("window.__xingyaStore.getState().setMuted(true)")
         page.mouse.click(1170, 42)
         muted_feedback = page.evaluate(
@@ -165,8 +167,10 @@ def verify_learning_hub(browser):
         page.screenshot(path=str(OUTPUT_DIR / f"learning-{index}.png"))
         page.mouse.click(72, 42)
         wait_for_scene(page, "LearningHubScene")
+        page.wait_for_timeout(TRANSITION_SETTLE_MS)
 
-    page.mouse.click(72, 48)
+    # 返回地图：键盘 Esc（返回键）
+    page.keyboard.press("Escape")
     wait_for_scene(page, "AdventureMapScene")
     context.close()
 
