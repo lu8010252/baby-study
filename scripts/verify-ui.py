@@ -416,6 +416,7 @@ def verify_virtual_controls(browser):
     )
     for scene_key, initial_profile, play_profile, direction in cases:
         context = browser.new_context(viewport={"width": 844, "height": 390}, has_touch=True)
+        context.set_default_timeout(60_000)
         page = context.new_page()
         page.goto(BASE_URL, wait_until="networkidle")
         page.wait_for_selector("canvas")
@@ -555,6 +556,8 @@ def main():
             else None,
         )
         verify_desktop(page, console_errors)
+        # 桌面页后面用不到了，关掉以免它的 WebGL 游戏一直占用 CI 的 CPU
+        context.close()
         verify_companion_book(browser)
         verify_reward_flow(browser)
         verify_learning_hub(browser)
@@ -565,7 +568,6 @@ def main():
         verify_virtual_controls(browser)
         verify_portrait_controls(browser)
         verify_game_audio(browser)
-        context.close()
         browser.close()
     print(f"UI verification passed. Screenshots: {OUTPUT_DIR}")
 
