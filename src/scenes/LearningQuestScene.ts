@@ -141,7 +141,7 @@ export class LearningQuestScene extends Phaser.Scene {
     this.optionButtons.forEach((button) => button.destroy())
     this.optionButtons = []
     this.selectedIndex = 0
-    this.currentQuestion = this.questionOrder[this.questionIndex % this.questionOrder.length]
+    this.currentQuestion = this.shuffleOptions(this.questionOrder[this.questionIndex % this.questionOrder.length])
     this.questionIndex += 1
     this.renderVisual(this.currentQuestion)
     this.promptText.setText(this.currentQuestion.prompt)
@@ -373,6 +373,20 @@ export class LearningQuestScene extends Phaser.Scene {
 
   private returnToHub() {
     this.scene.start('LearningHubScene')
+  }
+
+  // 每次出题都重新打乱选项位置，避免正确答案总在固定位置被孩子记住
+  private shuffleOptions(question: LearningQuestion): LearningQuestion {
+    const order = this.shuffle(question.options.map((_, index) => index))
+    const correct = order.indexOf(question.options.indexOf(question.answer))
+    const labelled = question.options.every((option) => /^[①②③④]$/.test(option))
+    const options = labelled ? question.options : order.map((index) => question.options[index])
+    return {
+      ...question,
+      options,
+      answer: labelled ? question.options[correct] : question.answer,
+      optionImages: question.optionImages ? order.map((index) => question.optionImages![index]) : undefined,
+    }
   }
 
   private shuffle<T>(values: T[]) {
