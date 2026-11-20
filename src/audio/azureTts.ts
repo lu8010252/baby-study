@@ -1,0 +1,141 @@
+// 微软 Azure 语音朗读(Speech 服务 REST 接口)。
+// 极米等投影的系统没有中文语音包,系统朗读读不出声;这里直接请求 Azure,返回 mp3 再播放。
+// Android 版走 CapacitorHttp 原生请求(不受跨域限制),网页版走 fetch。
+
+import { Capacitor, CapacitorHttp } from '@capacitor/core'
+
+const CONFIG_KEY = 'xingya-azure-tts'
+const CACHE_LIMIT = 80
+const TIMEOUT_MS = 10000
+
+export interface AzureTtsConfig {
+  enabled: boolean
+  region: string
+  voice: string
+  key: string
+}
+
+const DEFAULT_CONFIG: AzureTtsConfig = {
+  enabled: true,
+  region: 'japaneast',
+  voice: 'zh-CN-XiaoxiaoNeural',
+  key: '',
+}
+
+// 英语题用英文音色,中文音色(可在设置里改)只管中文。
+const ENGLISH_VOICE = 'en-US-JennyNeural'
+
+const cache = new Map<string, string>()
+
+export function getAzureConfig(): AzureTtsConfig {
+  try {
+    const raw = localStorage.getItem(CONFIG_KEY)
+    return raw ? { ...DEFAULT_CONFIG, ...JSON.parse(raw) } : { ...DEFAULT_CONFIG }
+  } catch {
+    return { ...DEFAULT_CONFIG }
+  }
+}
+
+export function saveAzureConfig(patch: Partial<AzureTtsConfig>): AzureTtsConfig {
+  const next = { ...getAzureConfig(), ...patch }
+  next.region = next.region.trim().toLowerCase()
+  next.voice = next.voice.trim()
+  next.key = next.key.trim()
+  try {
+    localStorage.setItem(CONFIG_KEY, JSON.stringify(next))
+  } catch {
+    // 存储被禁用时只在本次运行有效
+  }
+  cache.clear()
+  return next
+}
+
+export function isAzureReady(config = getAzureConfig()) {
+  return config.enabled && config.key.length > 0 && config.region.length > 0
+}
+
+function escapeXml(text: string) {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
+}
+
+function buildSsml(text: string, language: string, voice: string, rate: number) {
+  // 朗读语速:1 为正常。幼儿题目稍慢一点更听得清,限制在 -30% ~ +10%。
+  const percent = Math.max(-30, Math.min(10, Math.round((rate - 1) * 100)))
+  const prosody = `${percent >= 0 ? '+' : ''}${percent}%`
+  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${language}">`
+    + `<voice name="${voice}"><prosody rate="${prosody}">${escapeXml(text)}</prosody></voice></speak>`
+}
+
+function bufferToBase64(buffer: ArrayBuffer) {
+  const bytes = new Uint8Array(buffer)
+  let binary = ''
+  const chunk = 0x2000
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(index, index + chunk)))
+  }
+  return btoa(binary)
+}
+
+async function requestAudio(config: AzureTtsConfig, ssml: string): Promise<string> {
+  const url = `https://${config.region}.tts.speech.microsoft.com/cognitiveservices/v1`
+  const headers = {
+    'Ocp-Apim-Subscription-Key': config.key,
+    'Content-Type': 'application/ssml+xml',
+    'X-Microsoft-OutputFormat': 'audio-16khz-64kbitrate-mono-mp3',
+  }
+
+  if (Capacitor.isNativePlatform()) {
+    const response = await CapacitorHttp.request({
+      url,
+      method: 'POST',
+      headers,
+      data: ssml,
+      responseType: 'blob',
+      connectTimeout: TIMEOUT_MS,
+      readTimeout: TIMEOUT_MS,
+    })
+    if (response.status < 200 || response.status >= 300) throw new Error(describeStatus(response.status))
+    if (typeof response.data !== 'string' || response.data.length === 0) throw new Error('Azure 没有返回声音数据')
+    return `data:audio/mpeg;base64,${response.data}`
+  }
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = window.setTimeout(() => controller?.abort(), TIMEOUT_MS)
+  try {
+    const response = await fetch(url, { method: 'POST', headers, body: ssml, signal: controller?.signal })
+    if (!response.ok) throw new Error(describeStatus(response.status))
+    return `data:audio/mpeg;base64,${bufferToBase64(await response.arrayBuffer())}`
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
+function describeStatus(status: number) {
+  if (status === 401 || status === 403) return 'Key 或区域不对(401/403)'
+  if (status === 429) return 'Azure 请求太频繁(429)'
+  return `Azure 返回错误 ${status}`
+}
+
+/** 合成一句话,返回可直接给 Audio 播放的 data: 地址。同一句话重复读会走缓存。 */
+export async function synthesizeAzure(text: string, language: string, rate: number): Promise<string> {
+  const config = getAzureConfig()
+  if (!isAzureReady(config)) throw new Error('还没有填 Azure Key')
+  const isEnglish = language.toLowerCase().startsWith('en')
+  const voice = isEnglish ? ENGLISH_VOICE : (config.voice || DEFAULT_CONFIG.voice)
+  const cacheKey = `${voice}|${rate.toFixed(2)}|${text}`
+  const cached = cache.get(cacheKey)
+  if (cached) return cached
+
+  const source = await requestAudio(config, buildSsml(text, language, voice, rate))
+  if (cache.size >= CACHE_LIMIT) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+  cache.set(cacheKey, source)
+  return source
+}

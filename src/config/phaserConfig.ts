@@ -37,6 +37,10 @@ export function createPhaserConfig(parent: string | HTMLElement): Phaser.Types.C
       activePointers: 2,
       windowEvents: true,
     },
+    // 124 张 SVG 一起栅格化会把旧 WebView(Chrome 62)主线程堵死,限制同时加载的数量
+    loader: {
+      maxParallelDownloads: 4,
+    },
     render: {
       pixelArt: false,
       antialias: true,

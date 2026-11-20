@@ -104,7 +104,6 @@ export class AdventureMapScene extends Phaser.Scene {
     this.headerIndex = 1
     this.updateHeaderFocus()
     this.cameras.main.fadeIn(260)
-    audioManager.speak('欢迎来到星芽奇旅，选一座小岛开始探索吧')
   }
 
   private createLandscape(width: number, height: number) {

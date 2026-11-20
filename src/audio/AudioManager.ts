@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { QueueStrategy, TextToSpeech } from '@capacitor-community/text-to-speech'
+import { isAzureReady, synthesizeAzure } from './azureTts'
 
 export type SoundEffect = 'tap' | 'collect' | 'hit' | 'correct' | 'wrong' | 'success' | 'fail' | 'move' | 'drop' | 'rotate' | 'clear' | 'storm' | 'boost'
 
@@ -83,6 +84,7 @@ export class AudioManager {
   private volume = 1
   private speechRequest = 0
   private nativeSpeechSupported: boolean | undefined
+  private unsupportedNativeLanguages = new Set<string>()
   private currentClip: HTMLAudioElement | null = null
   private clipResolve: ((played: boolean) => void) | null = null
 
@@ -122,9 +124,12 @@ export class AudioManager {
   async isSpeechAvailable(language = 'zh-CN') {
     if (Capacitor.isNativePlatform()) {
       if (this.nativeSpeechSupported) return true
+      // 没有该语言语音包时不要每道题都去问原生引擎(极米等投影上这一步很慢,容易卡死)
+      if (this.unsupportedNativeLanguages.has(language)) return false
       try {
         const result = await TextToSpeech.isLanguageSupported({ lang: language })
         if (result.supported) this.nativeSpeechSupported = true
+        else this.unsupportedNativeLanguages.add(language)
         return result.supported
       } catch (error) {
         console.warn('Native text-to-speech is unavailable.', error)
@@ -269,6 +274,7 @@ export class AudioManager {
     this.audioSuspended = false
     if (typeof window !== 'undefined') this.synth = window.speechSynthesis
     this.nativeSpeechSupported = undefined
+    this.unsupportedNativeLanguages.clear()
     this.audioTransition = this.audioTransition.then(async () => {
       if (this.audioContext?.state === 'suspended') {
         await this.audioContext.resume()
@@ -306,12 +312,16 @@ export class AudioManager {
   }
 
   private playClip(key: string): Promise<boolean> {
+    return this.playSource(`${import.meta.env.BASE_URL}audio/${key}.mp3`)
+  }
+
+  private playSource(source: string): Promise<boolean> {
     return new Promise((resolve) => {
       if (typeof Audio === 'undefined') {
         resolve(false)
         return
       }
-      const audio = new Audio(`${import.meta.env.BASE_URL}audio/${key}.mp3`)
+      const audio = new Audio(source)
       audio.volume = this.volume
       const finish = (played: boolean) => {
         if (this.currentClip === audio) this.currentClip = null
@@ -326,7 +336,39 @@ export class AudioManager {
     })
   }
 
+  /** 设置页的“测试朗读”:忽略静音,返回 null 表示读成功,否则是失败原因。 */
+  async testAzure(text: string, language = 'zh-CN'): Promise<string | null> {
+    this.stop()
+    const request = ++this.speechRequest
+    try {
+      const source = await synthesizeAzure(text, language, 0.9)
+      if (request !== this.speechRequest) return null
+      this.stopClip()
+      const played = await this.playSource(source)
+      return played ? null : '声音已拿到,但电视播放失败'
+    } catch (error) {
+      return error instanceof Error ? error.message : '朗读失败'
+    }
+  }
+
+  private async speakAzure(request: number, text: string, rate: number, language: string) {
+    try {
+      const source = await synthesizeAzure(text, language, rate)
+      if (request !== this.speechRequest || this.muted) return true
+      this.stopClip()
+      await this.playSource(source)
+      if (request === this.speechRequest) this.speaking = false
+      return true
+    } catch (error) {
+      console.warn('Azure speech failed; falling back to system speech.', error)
+      return false
+    }
+  }
+
   private async speakAsync(request: number, text: string, rate: number, pitch: number, language: string) {
+    if (isAzureReady() && await this.speakAzure(request, text, rate, language)) return
+    if (request !== this.speechRequest || this.muted) return
+
     if (Capacitor.isNativePlatform()) {
       try {
         const supported = await this.isSpeechAvailable(language)

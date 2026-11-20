@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AGE_BANDS } from '../config/ageBands'
+import { audioManager } from '../audio/AudioManager'
+import { getAzureConfig, saveAzureConfig } from '../audio/azureTts'
 import { useGameStore } from '../store/gameStore'
 import {
   fetchChildren,
@@ -30,9 +32,20 @@ export function ParentSettings() {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState(0)
+  const [azureEnabled, setAzureEnabled] = useState(true)
+  const [azureRegion, setAzureRegion] = useState('')
+  const [azureVoice, setAzureVoice] = useState('')
+  const [azureKey, setAzureKey] = useState('')
+  const [azureStatus, setAzureStatus] = useState('')
 
   useEffect(() => {
     if (!open) return
+    const azure = getAzureConfig()
+    setAzureEnabled(azure.enabled)
+    setAzureRegion(azure.region)
+    setAzureVoice(azure.voice)
+    setAzureKey(azure.key)
+    setAzureStatus('')
     const config = getStarConfig()
     setUrl(config.url)
     setPassword(config.password)
@@ -110,8 +123,25 @@ export function ParentSettings() {
     setStatus(`已选择 ${child.name}，答完一轮会自动加 ${parsedPoints} 分。`)
   }
 
+  const persistAzure = (patch: Partial<ReturnType<typeof getAzureConfig>> = {}) =>
+    saveAzureConfig({ enabled: azureEnabled, region: azureRegion, voice: azureVoice, key: azureKey, ...patch })
+
+  const testAzure = async () => {
+    persistAzure()
+    setAzureStatus('正在请求 Azure…')
+    const error = await audioManager.testAzure('你好，小朋友，我们一起学习吧')
+    setAzureStatus(error ? `朗读失败：${error}` : '朗读正常，已保存。')
+  }
+
+  const toggleAzure = () => {
+    const next = !azureEnabled
+    setAzureEnabled(next)
+    persistAzure({ enabled: next })
+  }
+
   const save = () => {
     persist()
+    persistAzure()
     setStatus('已保存。')
     void flushQueue().then(() => setPending(getPendingCount()))
   }
@@ -180,6 +210,29 @@ export function ParentSettings() {
             {childId !== null ? `当前加分对象：${childName || `孩子 ${childId}`}` : '还没有选择孩子。'}
             {pending > 0 ? ` · 有 ${pending} 条记录等联网后补发` : ''}
           </p>
+        </section>
+
+        <section>
+          <h3>朗读（微软 Azure 语音）</h3>
+          <label>
+            Azure 区域（例如 japaneast）
+            <input data-nav value={azureRegion} onChange={(event) => setAzureRegion(event.target.value)} autoCapitalize="off" />
+          </label>
+          <label>
+            中文音色（可留空）
+            <input data-nav value={azureVoice} onChange={(event) => setAzureVoice(event.target.value)} placeholder="zh-CN-XiaoxiaoNeural" autoCapitalize="off" />
+          </label>
+          <label>
+            Azure Key
+            <input data-nav type="password" value={azureKey} onChange={(event) => setAzureKey(event.target.value)} autoCapitalize="off" />
+          </label>
+          <div className="parent-settings__row">
+            <button data-nav className={azureEnabled ? 'is-active' : ''} onClick={toggleAzure}>
+              {azureEnabled ? '微软朗读：已开启' : '微软朗读：已关闭'}
+            </button>
+            <button data-nav onClick={() => void testAzure()}>测试朗读</button>
+          </div>
+          <p>{azureStatus || '电视没有中文语音时，填好 Key 就能读题；读不出来时才会退回系统语音。'}</p>
         </section>
 
         {status && <p className="parent-settings__status">{status}</p>}

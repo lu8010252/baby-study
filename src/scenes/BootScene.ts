@@ -38,7 +38,7 @@ export class BootScene extends Phaser.Scene {
     })
 
     LEARNING_IMAGE_ASSETS.forEach((asset) => {
-      this.load.svg(asset.key, asset.path, { width: 256, height: 256 })
+      this.load.svg(asset.key, asset.path, { width: 192, height: 192 })
     })
 
     this.createTextures()

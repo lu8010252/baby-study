@@ -339,7 +339,7 @@ export function buildLogicQuestions(band: AgeBandId): LearningQuestion[] {
     out.push(question({
       id: `logic-odd-${round}-${same}-${diff}`,
       imageKey: emojiKey(same),
-      visualImages: shuffle([same, same, same, diff]),
+      visualImages: shuffle([same, same, same, diff]).map(emojiKey),
       prompt: '哪一个和其它不一样？',
       clue: '三个一样的，只有一个不同。',
       spokenText: '哪一个和其它不一样',
@@ -353,7 +353,7 @@ export function buildLogicQuestions(band: AgeBandId): LearningQuestion[] {
     out.push(question({
       id: `logic-sort-${group.name}-${group.answer}`,
       imageKey: emojiKey(group.answer),
-      visualImages: shuffle(group.list),
+      visualImages: shuffle(group.list).map(emojiKey),
       prompt: `哪一个${group.name}？`,
       clue: `比一比，${group.name}的那一个。`,
       spokenText: `哪一个${group.name}`,
@@ -375,7 +375,7 @@ export function buildLogicQuestions(band: AgeBandId): LearningQuestion[] {
       out.push(question({
         id: `logic-pattern-${round}-${kind}-${a}${b}`,
         imageKey: emojiKey(a),
-        visualImages: sequence,
+        visualImages: sequence.map(emojiKey),
         visualTail: '?',
         prompt: '找规律，接下来是哪一个？',
         clue: '看看它们是怎么重复出现的。',
