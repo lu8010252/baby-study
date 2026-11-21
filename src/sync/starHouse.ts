@@ -206,7 +206,7 @@ function sendItem(config: StarConfig, item: QueueItem) {
 
 export function flushQueue(): Promise<void> {
   if (flushing) return flushing
-  flushing = (async () => {
+  const task = (async () => {
     const config = getStarConfig()
     if (!config.enabled || !config.url || config.childId === null) return
     for (;;) {
@@ -222,9 +222,21 @@ export function flushQueue(): Promise<void> {
       // 发送期间可能又有新记录排进队尾,所以重新读一遍再去掉已处理的第一条
       writeQueue(readQueue().slice(1))
     }
-  })().finally(() => {
+  })()
+  // 旧 WebView(Chrome 62)没有 Promise.finally,用了会直接抛错把游戏主循环卡死
+  const done = () => {
     flushing = null
-  })
+  }
+  flushing = task.then(
+    (value) => {
+      done()
+      return value
+    },
+    (error) => {
+      done()
+      throw error
+    },
+  )
   return flushing
 }
 
