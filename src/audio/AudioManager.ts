@@ -140,6 +140,9 @@ export class AudioManager {
   }
 
   async startBackgroundMusic() {
+    // 已取消背景音乐:每个页面都响会盖住读题的声音
+    this.musicDesired = false
+    if (!this.musicDesired) return false
     this.musicDesired = true
     if (this.muted || this.volume <= 0 || this.audioSuspended || this.musicTimer !== undefined) return false
 
@@ -232,6 +235,8 @@ export class AudioManager {
   }
 
   playEffect(effect: SoundEffect) {
+    // 已取消“叮叮”提示音,只保留读题朗读
+    if (effect) return
     if (this.muted || this.volume <= 0) return
     void this.playEffectAsync(effect)
   }
