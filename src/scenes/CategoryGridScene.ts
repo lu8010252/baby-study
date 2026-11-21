@@ -109,6 +109,10 @@ export class CategoryGridScene extends Phaser.Scene {
     this.actionIndex = 0
     this.focusIndex = 0
     this.heardKey = null
+    // 场景可能被再次进入,上一次的标签按钮已经随场景销毁,必须清掉,否则 setStyle 会崩
+    this.tabButtons = []
+    this.dynamic = []
+    this.tiles = []
   }
 
   create() {
