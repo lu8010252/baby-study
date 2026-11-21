@@ -7,6 +7,7 @@ import { SoundHarborScene } from '../scenes/SoundHarborScene'
 import { RewardScene } from '../scenes/RewardScene'
 import { CompanionScene } from '../scenes/CompanionScene'
 import { CardBrowseScene } from '../scenes/CardBrowseScene'
+import { CategoryGridScene } from '../scenes/CategoryGridScene'
 import { LearningHubScene } from '../scenes/LearningHubScene'
 import { PoemReaderScene } from '../scenes/PoemReaderScene'
 import { LearningQuestScene } from '../scenes/LearningQuestScene'
@@ -28,7 +29,7 @@ export function createPhaserConfig(parent: string | HTMLElement): Phaser.Types.C
       width: 1280,
       height: 720,
     },
-    scene: [BootScene, AdventureMapScene, MathGardenScene, ForestCompareScene, SoundHarborScene, RewardScene, CompanionScene, LearningHubScene, CardBrowseScene, PoemReaderScene, LearningQuestScene, RelaxationHubScene, ThunderFlightScene, WhackAMoleScene, RainbowBlocksScene, TinyRaceScene],
+    scene: [BootScene, AdventureMapScene, MathGardenScene, ForestCompareScene, SoundHarborScene, RewardScene, CompanionScene, LearningHubScene, CategoryGridScene, CardBrowseScene, PoemReaderScene, LearningQuestScene, RelaxationHubScene, ThunderFlightScene, WhackAMoleScene, RainbowBlocksScene, TinyRaceScene],
     input: {
       gamepad: true,
       keyboard: true,

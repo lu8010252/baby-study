@@ -202,6 +202,7 @@ export class LearningHubScene extends Phaser.Scene {
   private startModule(moduleId: LearningModuleId) {
     const module = getLearningModule(moduleId)
     if (module.browse === 'poems') this.scene.start('PoemReaderScene')
+    else if (module.browse === 'letters' || module.browse === 'pinyin') this.scene.start('CategoryGridScene', { kind: module.browse, moduleId })
     else if (module.browse) this.scene.start('CardBrowseScene', { kind: module.browse, moduleId })
     else this.scene.start('LearningQuestScene', { moduleId })
   }

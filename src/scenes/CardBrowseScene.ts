@@ -13,6 +13,7 @@ import { useGameStore } from '../store/gameStore'
 export type BrowseKind = 'letters' | 'numbers' | 'pinyin'
 
 interface BrowseCard {
+  key: string
   glyph: string
   title: string
   subtitle: string
@@ -31,6 +32,7 @@ const FONT = 'PingFang SC, Microsoft YaHei, sans-serif'
 function buildCards(kind: BrowseKind, band: AgeBandId): BrowseCard[] {
   if (kind === 'pinyin') {
     return pinyinEntriesFor(band).map((entry) => ({
+      key: entry.symbol,
       glyph: entry.symbol,
       title: `${PINYIN_KIND_LABEL[entry.kind]} · ${entry.word}  ${entry.wordPinyin}`,
       subtitle: entry.tip,
@@ -42,6 +44,7 @@ function buildCards(kind: BrowseKind, band: AgeBandId): BrowseCard[] {
   }
   if (kind === 'letters') {
     return LETTERS.map((entry) => ({
+      key: entry.letter,
       glyph: `${entry.letter}${entry.letter.toLowerCase()}`,
       title: `${entry.word}  ${entry.cn}`,
       subtitle: entry.shape,
@@ -55,6 +58,7 @@ function buildCards(kind: BrowseKind, band: AgeBandId): BrowseCard[] {
   return Array.from({ length: max }, (_, index) => {
     const n = index + 1
     return {
+      key: String(n),
       glyph: String(n),
       title: `${NUMERALS[n]}`,
       subtitle: `数一数，一共 ${n} 个`,
@@ -69,13 +73,16 @@ function buildCards(kind: BrowseKind, band: AgeBandId): BrowseCard[] {
 
 type Focus = 'card' | 'quiz'
 
-// 学习页:先认一认字母/数字,点“去考一考”再进答题。遥控器:左右翻页,确认重听,下键选“去考一考”。
+// 学习页:字母/拼音先在网格页(CategoryGridScene)分类点读字母音,点进来是单词卡(读单词音);数字直接翻页。
+// 遥控器:左右翻页,确认重听,下键选“去考一考”。
 export class CardBrowseScene extends Phaser.Scene {
   private kind: BrowseKind = 'letters'
   private moduleId: LearningModuleId = 'abc'
   private cards: BrowseCard[] = []
   private index = 0
   private focus: Focus = 'card'
+  private fromGrid = false
+  private gridTab = 0
   private cleanupInput: (() => void) | null = null
   private dynamic: Phaser.GameObjects.GameObject[] = []
   private quizButton!: Phaser.GameObjects.Text
@@ -85,9 +92,16 @@ export class CardBrowseScene extends Phaser.Scene {
     super({ key: 'CardBrowseScene' })
   }
 
-  init(data: { kind?: BrowseKind; moduleId?: LearningModuleId }) {
+  private keys: string[] | undefined
+  private startKey: string | undefined
+
+  init(data: { kind?: BrowseKind; moduleId?: LearningModuleId; keys?: string[]; startKey?: string; fromGrid?: boolean; tab?: number }) {
     this.kind = data.kind ?? 'letters'
     this.moduleId = data.moduleId ?? (this.kind === 'letters' ? 'abc' : 'number')
+    this.keys = data.keys
+    this.startKey = data.startKey
+    this.fromGrid = data.fromGrid ?? false
+    this.gridTab = data.tab ?? 0
     this.index = 0
     this.focus = 'card'
   }
@@ -97,13 +111,19 @@ export class CardBrowseScene extends Phaser.Scene {
     const { width } = this.scale
     const module = getLearningModule(this.moduleId)
     this.cards = buildCards(this.kind, useGameStore.getState().ageBand)
+    if (this.keys) {
+      const byKey = new Map(this.cards.map((card) => [card.key, card]))
+      const ordered = this.keys.map((key) => byKey.get(key)).filter((card): card is BrowseCard => Boolean(card))
+      if (ordered.length > 0) this.cards = ordered
+    }
+    if (this.startKey) this.index = Math.max(0, this.cards.findIndex((card) => card.key === this.startKey))
     this.cameras.main.setBackgroundColor('#FFFFFF')
     const background = this.add.graphics()
     background.fillStyle(module.accentColor, 0.1)
     background.fillCircle(110, 150, 120)
     background.fillCircle(width - 110, 600, 150)
 
-    this.add.text(72, 42, '学习馆', {
+    this.add.text(72, 42, this.fromGrid ? '◀ 返回' : '学习馆', {
       fontSize: '17px', color: '#314B59', fontFamily: FONT, fontStyle: 'bold',
       backgroundColor: '#FFFFFF', padding: { x: 16, y: 10 },
     }).setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerdown', () => this.leave())
@@ -227,6 +247,10 @@ export class CardBrowseScene extends Phaser.Scene {
   }
 
   private leave() {
+    if (this.fromGrid) {
+      this.scene.start('CategoryGridScene', { kind: this.kind, moduleId: this.moduleId, tab: this.gridTab, key: this.cards[this.index]?.key })
+      return
+    }
     this.scene.start('LearningHubScene')
   }
 }
