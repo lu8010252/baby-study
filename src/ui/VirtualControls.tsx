@@ -110,10 +110,6 @@ export function VirtualControls() {
 
   return (
     <div className={`virtual-controls virtual-controls--${profile.direction}${touchControls ? ' virtual-controls--touch' : ''}`} data-profile={profile.id}>
-      <div className="control-guide" aria-live="polite">
-        <span>{profile.keyboardHint}</span>
-        <span>{profile.gamepadHint}</span>
-      </div>
       {touchControls && profile.direction !== 'none' && (
         <div className="virtual-direction-zone">
           {profile.direction === 'stick' ? <VirtualStick /> : (
