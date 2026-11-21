@@ -98,6 +98,44 @@ function bufferToBase64(buffer: ArrayBuffer) {
   return btoa(binary)
 }
 
+function base64ToBytes(base64: string) {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+  return bytes
+}
+
+// Azure 的 riff WAV 头旧 WebView 解析不了,所以直接要原始 PCM,自己补 44 字节标准 WAV 头。
+const PCM_SAMPLE_RATE = 16000
+const PCM_CHANNELS = 1
+const PCM_BITS = 16
+
+function wrapPcmAsWav(pcm: Uint8Array) {
+  const header = new ArrayBuffer(44)
+  const view = new DataView(header)
+  const write = (offset: number, text: string) => {
+    for (let index = 0; index < text.length; index += 1) view.setUint8(offset + index, text.charCodeAt(index))
+  }
+  const blockAlign = PCM_CHANNELS * (PCM_BITS / 8)
+  write(0, 'RIFF')
+  view.setUint32(4, 36 + pcm.length, true)
+  write(8, 'WAVE')
+  write(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, PCM_CHANNELS, true)
+  view.setUint32(24, PCM_SAMPLE_RATE, true)
+  view.setUint32(28, PCM_SAMPLE_RATE * blockAlign, true)
+  view.setUint16(32, blockAlign, true)
+  view.setUint16(34, PCM_BITS, true)
+  write(36, 'data')
+  view.setUint32(40, pcm.length, true)
+  const wav = new Uint8Array(44 + pcm.length)
+  wav.set(new Uint8Array(header), 0)
+  wav.set(pcm, 44)
+  return wav
+}
+
 export type AzureFormat = 'mp3' | 'wav'
 const WAV_KEY = 'xingya-azure-wav'
 
@@ -123,7 +161,7 @@ async function requestAudio(config: AzureTtsConfig, ssml: string, format: AzureF
   const headers = {
     'Ocp-Apim-Subscription-Key': config.key,
     'Content-Type': 'application/ssml+xml',
-    'X-Microsoft-OutputFormat': format === 'wav' ? 'riff-16khz-16bit-mono-pcm' : 'audio-16khz-64kbitrate-mono-mp3',
+    'X-Microsoft-OutputFormat': format === 'wav' ? 'raw-16khz-16bit-mono-pcm' : 'audio-16khz-64kbitrate-mono-mp3',
   }
 
   if (Capacitor.isNativePlatform()) {
@@ -138,7 +176,9 @@ async function requestAudio(config: AzureTtsConfig, ssml: string, format: AzureF
     })
     if (response.status < 200 || response.status >= 300) throw new Error(describeStatus(response.status))
     if (typeof response.data !== 'string' || response.data.length === 0) throw new Error('Azure 没有返回声音数据')
-    return `data:${mime};base64,${response.data}`
+    const raw = base64ToBytes(response.data)
+    const audio = format === 'wav' ? wrapPcmAsWav(raw) : raw
+    return `data:${mime};base64,${bufferToBase64(audio.buffer as ArrayBuffer)}`
   }
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
@@ -146,7 +186,9 @@ async function requestAudio(config: AzureTtsConfig, ssml: string, format: AzureF
   try {
     const response = await fetch(url, { method: 'POST', headers, body: ssml, signal: controller?.signal })
     if (!response.ok) throw new Error(describeStatus(response.status))
-    return `data:${mime};base64,${bufferToBase64(await response.arrayBuffer())}`
+    const raw = new Uint8Array(await response.arrayBuffer())
+    const audio = format === 'wav' ? wrapPcmAsWav(raw) : raw
+    return `data:${mime};base64,${bufferToBase64(audio.buffer as ArrayBuffer)}`
   } finally {
     window.clearTimeout(timer)
   }

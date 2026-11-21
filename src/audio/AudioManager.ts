@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { QueueStrategy, TextToSpeech } from '@capacitor-community/text-to-speech'
-import { isAzureReady, isWavPreferred, setLastAzureError, setWavPreferred, synthesizeAzure, type AzureFormat } from './azureTts'
+import { isAzureReady, setLastAzureError, synthesizeAzure, type AzureFormat } from './azureTts'
 
 export type SoundEffect = 'tap' | 'collect' | 'hit' | 'correct' | 'wrong' | 'success' | 'fail' | 'move' | 'drop' | 'rotate' | 'clear' | 'storm' | 'boost'
 
@@ -86,8 +86,10 @@ export class AudioManager {
   private nativeSpeechSupported: boolean | undefined
   private unsupportedNativeLanguages = new Set<string>()
   private lastPlayError = ''
-  private currentClip: HTMLAudioElement | null = null
+  private currentSource: AudioBufferSourceNode | null = null
+  private currentGain: GainNode | null = null
   private clipResolve: ((played: boolean) => void) | null = null
+  private clipTimer: number | undefined
 
   constructor() {
     if (typeof window !== 'undefined') this.synth = window.speechSynthesis
@@ -295,10 +297,22 @@ export class AudioManager {
   }
 
   private stopClip() {
-    if (this.currentClip) {
-      this.currentClip.pause()
-      this.currentClip = null
+    if (this.clipTimer !== undefined) {
+      window.clearTimeout(this.clipTimer)
+      this.clipTimer = undefined
     }
+    if (this.currentSource) {
+      this.currentSource.onended = null
+      try {
+        this.currentSource.stop()
+      } catch {
+        // 已经播放结束的节点 stop 会抛错,忽略即可
+      }
+      this.currentSource.disconnect()
+      this.currentSource = null
+    }
+    this.currentGain?.disconnect()
+    this.currentGain = null
     this.clipResolve?.(false)
     this.clipResolve = null
   }
@@ -321,67 +335,100 @@ export class AudioManager {
     return this.playSource(`${import.meta.env.BASE_URL}audio/${key}.mp3`)
   }
 
-  private playSource(source: string): Promise<boolean> {
-    return new Promise((resolve) => {
-      if (typeof Audio === 'undefined') {
-        this.lastPlayError = '没有音频播放功能'
-        resolve(false)
-        return
+  private async playSource(source: string): Promise<boolean> {
+    try {
+      const unlocked = await this.unlock()
+      if (!unlocked || !this.audioContext) {
+        this.lastPlayError = '音频系统没有就绪'
+        return false
       }
-      // data: 地址在旧 WebView 里常播不出来,转成 Blob 地址再播
-      let objectUrl = ''
-      let src = source
-      if (source.startsWith('data:') && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-        try {
-          const comma = source.indexOf(',')
-          const mime = source.slice(5, source.indexOf(';')) || 'audio/mpeg'
-          const binary = atob(source.slice(comma + 1))
-          const bytes = new Uint8Array(binary.length)
-          for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-          objectUrl = URL.createObjectURL(new Blob([bytes], { type: mime }))
-          src = objectUrl
-        } catch {
-          src = source
+      const data = await this.loadSource(source)
+      const audioBuffer = await this.decodeAudio(this.audioContext, data)
+      const context = this.audioContext
+      return await new Promise<boolean>((resolve) => {
+        const gain = context.createGain()
+        gain.gain.value = Math.min(1, Math.max(0, this.volume))
+        gain.connect(context.destination)
+        const node = context.createBufferSource()
+        node.buffer = audioBuffer
+        node.connect(gain)
+        const finish = (played: boolean) => {
+          if (this.clipTimer !== undefined) {
+            window.clearTimeout(this.clipTimer)
+            this.clipTimer = undefined
+          }
+          if (this.currentSource === node) {
+            this.currentSource = null
+            this.currentGain = null
+          }
+          node.onended = null
+          try {
+            node.stop()
+          } catch {
+            // 已经结束的节点 stop 会抛错,忽略即可
+          }
+          node.disconnect()
+          gain.disconnect()
+          if (this.clipResolve === finish) this.clipResolve = null
+          resolve(played)
         }
-      }
-      const audio = new Audio(src)
-      audio.volume = this.volume
-      const finish = (played: boolean) => {
-        if (objectUrl) URL.revokeObjectURL(objectUrl)
-        if (this.currentClip === audio) this.currentClip = null
-        if (this.clipResolve === finish) this.clipResolve = null
-        resolve(played)
-      }
-      this.currentClip = audio
-      this.clipResolve = finish
-      audio.onended = () => finish(true)
-      audio.onerror = () => {
-        this.lastPlayError = `音频错误码 ${audio.error?.code ?? '?'}`
-        finish(false)
-      }
-      const started = audio.play()
-      if (started && typeof started.catch === 'function') {
-        started.catch((error: unknown) => {
-          this.lastPlayError = error instanceof Error ? error.name : '播放被拒绝'
-          finish(false)
-        })
+        this.currentSource = node
+        this.currentGain = gain
+        this.clipResolve = finish
+        node.onended = () => finish(true)
+        node.start(0)
+        this.clipTimer = window.setTimeout(() => finish(true), Math.max(2500, audioBuffer.duration * 1000 + 1200))
+      })
+    } catch (error) {
+      this.lastPlayError = error instanceof Error ? `${error.name}: ${error.message}` : '音频解码失败'
+      return false
+    }
+  }
+
+  private async loadSource(source: string): Promise<ArrayBuffer> {
+    if (source.startsWith('data:')) {
+      const comma = source.indexOf(',')
+      if (comma < 0) throw new Error('音频数据地址无效')
+      const binary = atob(source.slice(comma + 1))
+      const bytes = new Uint8Array(binary.length)
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+      return bytes.buffer
+    }
+    const response = await fetch(source)
+    if (!response.ok) throw new Error(`音频文件读取失败(${response.status})`)
+    return await response.arrayBuffer()
+  }
+
+  private decodeAudio(context: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
+    return new Promise((resolve, reject) => {
+      const copy = data.slice(0)
+      try {
+        const result = context.decodeAudioData(copy, resolve, reject)
+        if (result && typeof (result as Promise<AudioBuffer>).then === 'function') {
+          ;(result as Promise<AudioBuffer>).then(resolve, reject)
+        }
+      } catch (error) {
+        reject(error)
       }
     })
   }
 
-  /** 取 Azure 声音并播放;mp3 播不了就改用 WAV,并记住这台设备。成功返回 null,失败返回原因。 */
+  /** 取 Azure 声音并播放;优先 WAV(原始 PCM 由前端补头),不行再试 MP3。成功返回 null,失败返回原因。 */
   private async fetchAndPlayAzure(request: number, text: string, rate: number, language: string): Promise<string | null> {
-    const formats: AzureFormat[] = isWavPreferred() ? ['wav', 'mp3'] : ['mp3', 'wav']
+    const formats: AzureFormat[] = ['wav', 'mp3']
     let playError = ''
     for (const format of formats) {
-      const source = await synthesizeAzure(text, language, rate, format)
+      let source: string
+      try {
+        source = await synthesizeAzure(text, language, rate, format)
+      } catch (error) {
+        playError = error instanceof Error ? error.message : 'Azure 朗读失败'
+        continue
+      }
       if (request !== this.speechRequest) return null
       this.stopClip()
       const played = await this.playSource(source)
-      if (played) {
-        if (format !== formats[0]) setWavPreferred(format === 'wav')
-        return null
-      }
+      if (played) return null
       if (request !== this.speechRequest) return null
       playError = `${format === 'wav' ? 'WAV' : 'MP3'} 播放失败（${this.lastPlayError || '未知'}）`
     }
