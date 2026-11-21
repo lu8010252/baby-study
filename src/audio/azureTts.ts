@@ -5,7 +5,7 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 
 const CONFIG_KEY = 'xingya-azure-tts'
-const CACHE_LIMIT = 80
+const CACHE_LIMIT = 40
 const TIMEOUT_MS = 10000
 
 export interface AzureTtsConfig {
@@ -98,12 +98,32 @@ function bufferToBase64(buffer: ArrayBuffer) {
   return btoa(binary)
 }
 
-async function requestAudio(config: AzureTtsConfig, ssml: string): Promise<string> {
+export type AzureFormat = 'mp3' | 'wav'
+const WAV_KEY = 'xingya-azure-wav'
+
+// 有的电视/投影的旧 WebView 播不了 mp3,这时改用 WAV(PCM),并记住这台设备。
+export function isWavPreferred() {
+  try {
+    return localStorage.getItem(WAV_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+export function setWavPreferred(on: boolean) {
+  try {
+    localStorage.setItem(WAV_KEY, on ? '1' : '0')
+  } catch {
+    // 忽略
+  }
+}
+
+async function requestAudio(config: AzureTtsConfig, ssml: string, format: AzureFormat): Promise<string> {
+  const mime = format === 'wav' ? 'audio/wav' : 'audio/mpeg'
   const url = `https://${config.region}.tts.speech.microsoft.com/cognitiveservices/v1`
   const headers = {
     'Ocp-Apim-Subscription-Key': config.key,
     'Content-Type': 'application/ssml+xml',
-    'X-Microsoft-OutputFormat': 'audio-16khz-64kbitrate-mono-mp3',
+    'X-Microsoft-OutputFormat': format === 'wav' ? 'riff-16khz-16bit-mono-pcm' : 'audio-16khz-64kbitrate-mono-mp3',
   }
 
   if (Capacitor.isNativePlatform()) {
@@ -118,7 +138,7 @@ async function requestAudio(config: AzureTtsConfig, ssml: string): Promise<strin
     })
     if (response.status < 200 || response.status >= 300) throw new Error(describeStatus(response.status))
     if (typeof response.data !== 'string' || response.data.length === 0) throw new Error('Azure 没有返回声音数据')
-    return `data:audio/mpeg;base64,${response.data}`
+    return `data:${mime};base64,${response.data}`
   }
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
@@ -126,7 +146,7 @@ async function requestAudio(config: AzureTtsConfig, ssml: string): Promise<strin
   try {
     const response = await fetch(url, { method: 'POST', headers, body: ssml, signal: controller?.signal })
     if (!response.ok) throw new Error(describeStatus(response.status))
-    return `data:audio/mpeg;base64,${bufferToBase64(await response.arrayBuffer())}`
+    return `data:${mime};base64,${bufferToBase64(await response.arrayBuffer())}`
   } finally {
     window.clearTimeout(timer)
   }
@@ -139,9 +159,9 @@ function describeStatus(status: number) {
 }
 
 /** 合成一句话,返回可直接给 Audio 播放的 data: 地址。同一句话重复读会走缓存。 */
-export async function synthesizeAzure(text: string, language: string, rate: number): Promise<string> {
+export async function synthesizeAzure(text: string, language: string, rate: number, format: AzureFormat = 'mp3'): Promise<string> {
   try {
-    const source = await synthesizeAzureInner(text, language, rate)
+    const source = await synthesizeAzureInner(text, language, rate, format)
     lastError = ''
     return source
   } catch (error) {
@@ -150,16 +170,16 @@ export async function synthesizeAzure(text: string, language: string, rate: numb
   }
 }
 
-async function synthesizeAzureInner(text: string, language: string, rate: number): Promise<string> {
+async function synthesizeAzureInner(text: string, language: string, rate: number, format: AzureFormat): Promise<string> {
   const config = getAzureConfig()
   if (!isAzureReady(config)) throw new Error('这台设备还没填 Azure Key(每台设备要各自填一次)')
   const isEnglish = language.toLowerCase().startsWith('en')
   const voice = isEnglish ? ENGLISH_VOICE : (config.voice || DEFAULT_CONFIG.voice)
-  const cacheKey = `${voice}|${rate.toFixed(2)}|${text}`
+  const cacheKey = `${format}|${voice}|${rate.toFixed(2)}|${text}`
   const cached = cache.get(cacheKey)
   if (cached) return cached
 
-  const source = await requestAudio(config, buildSsml(text, language, voice, rate))
+  const source = await requestAudio(config, buildSsml(text, language, voice, rate), format)
   if (cache.size >= CACHE_LIMIT) {
     const oldest = cache.keys().next().value
     if (oldest !== undefined) cache.delete(oldest)

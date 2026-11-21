@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { QueueStrategy, TextToSpeech } from '@capacitor-community/text-to-speech'
-import { isAzureReady, setLastAzureError, synthesizeAzure } from './azureTts'
+import { isAzureReady, isWavPreferred, setLastAzureError, setWavPreferred, synthesizeAzure, type AzureFormat } from './azureTts'
 
 export type SoundEffect = 'tap' | 'collect' | 'hit' | 'correct' | 'wrong' | 'success' | 'fail' | 'move' | 'drop' | 'rotate' | 'clear' | 'storm' | 'boost'
 
@@ -85,6 +85,7 @@ export class AudioManager {
   private speechRequest = 0
   private nativeSpeechSupported: boolean | undefined
   private unsupportedNativeLanguages = new Set<string>()
+  private lastPlayError = ''
   private currentClip: HTMLAudioElement | null = null
   private clipResolve: ((played: boolean) => void) | null = null
 
@@ -323,12 +324,30 @@ export class AudioManager {
   private playSource(source: string): Promise<boolean> {
     return new Promise((resolve) => {
       if (typeof Audio === 'undefined') {
+        this.lastPlayError = '没有音频播放功能'
         resolve(false)
         return
       }
-      const audio = new Audio(source)
+      // data: 地址在旧 WebView 里常播不出来,转成 Blob 地址再播
+      let objectUrl = ''
+      let src = source
+      if (source.startsWith('data:') && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        try {
+          const comma = source.indexOf(',')
+          const mime = source.slice(5, source.indexOf(';')) || 'audio/mpeg'
+          const binary = atob(source.slice(comma + 1))
+          const bytes = new Uint8Array(binary.length)
+          for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+          objectUrl = URL.createObjectURL(new Blob([bytes], { type: mime }))
+          src = objectUrl
+        } catch {
+          src = source
+        }
+      }
+      const audio = new Audio(src)
       audio.volume = this.volume
       const finish = (played: boolean) => {
+        if (objectUrl) URL.revokeObjectURL(objectUrl)
         if (this.currentClip === audio) this.currentClip = null
         if (this.clipResolve === finish) this.clipResolve = null
         resolve(played)
@@ -336,9 +355,37 @@ export class AudioManager {
       this.currentClip = audio
       this.clipResolve = finish
       audio.onended = () => finish(true)
-      audio.onerror = () => finish(false)
-      audio.play().catch(() => finish(false))
+      audio.onerror = () => {
+        this.lastPlayError = `音频错误码 ${audio.error?.code ?? '?'}`
+        finish(false)
+      }
+      const started = audio.play()
+      if (started && typeof started.catch === 'function') {
+        started.catch((error: unknown) => {
+          this.lastPlayError = error instanceof Error ? error.name : '播放被拒绝'
+          finish(false)
+        })
+      }
     })
+  }
+
+  /** 取 Azure 声音并播放;mp3 播不了就改用 WAV,并记住这台设备。成功返回 null,失败返回原因。 */
+  private async fetchAndPlayAzure(request: number, text: string, rate: number, language: string): Promise<string | null> {
+    const formats: AzureFormat[] = isWavPreferred() ? ['wav', 'mp3'] : ['mp3', 'wav']
+    let playError = ''
+    for (const format of formats) {
+      const source = await synthesizeAzure(text, language, rate, format)
+      if (request !== this.speechRequest) return null
+      this.stopClip()
+      const played = await this.playSource(source)
+      if (played) {
+        if (format !== formats[0]) setWavPreferred(format === 'wav')
+        return null
+      }
+      if (request !== this.speechRequest) return null
+      playError = `${format === 'wav' ? 'WAV' : 'MP3'} 播放失败（${this.lastPlayError || '未知'}）`
+    }
+    return `声音已拿到，但这台设备播放失败：${playError}`
   }
 
   /** 设置页的“测试朗读”:忽略静音,返回 null 表示读成功,否则是失败原因。 */
@@ -346,11 +393,7 @@ export class AudioManager {
     this.stop()
     const request = ++this.speechRequest
     try {
-      const source = await synthesizeAzure(text, language, 0.9)
-      if (request !== this.speechRequest) return null
-      this.stopClip()
-      const played = await this.playSource(source)
-      return played ? null : '声音已拿到,但电视播放失败'
+      return await this.fetchAndPlayAzure(request, text, 0.9, language)
     } catch (error) {
       return error instanceof Error ? error.message : '朗读失败'
     }
@@ -358,13 +401,11 @@ export class AudioManager {
 
   private async speakAzure(request: number, text: string, rate: number, language: string) {
     try {
-      const source = await synthesizeAzure(text, language, rate)
-      if (request !== this.speechRequest || this.muted) return true
-      this.stopClip()
-      const played = await this.playSource(source)
-      if (!played) setLastAzureError('声音已拿到，但这台设备播放失败')
+      if (this.muted) return true
+      const error = await this.fetchAndPlayAzure(request, text, rate, language)
+      if (error) setLastAzureError(error)
       if (request === this.speechRequest) this.speaking = false
-      return true
+      return error === null
     } catch (error) {
       console.warn('Azure speech failed; falling back to system speech.', error)
       return false
