@@ -1,7 +1,10 @@
+import { Capacitor } from '@capacitor/core'
+import qrcode from 'qrcode-generator'
 import { useEffect, useRef, useState } from 'react'
 import { AGE_BANDS } from '../config/ageBands'
 import { audioManager } from '../audio/AudioManager'
 import { getAzureConfig, getLastAzureError, saveAzureConfig } from '../audio/azureTts'
+import { ScanSetup } from '../native/scanSetup'
 import { useGameStore } from '../store/gameStore'
 import {
   fetchChildren,
@@ -50,6 +53,10 @@ export function ParentSettings() {
   const [azureKey, setAzureKey] = useState('')
   const [azureStatus, setAzureStatus] = useState('')
   const [code, setCode] = useState('')
+  const [scanQr, setScanQr] = useState('')
+  const [scanUrl, setScanUrl] = useState('')
+  const [scanStatus, setScanStatus] = useState('')
+  const stopScanRef = useRef<() => void>(() => {})
   const [codeStatus, setCodeStatus] = useState('')
 
   useEffect(() => {
@@ -74,10 +81,16 @@ export function ParentSettings() {
   }, [open])
 
   useEffect(() => {
+    if (open) return
+    stopScanRef.current()
+  }, [open])
+
+  useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
       // 设置页开着时,按键只给设置页,不能漏给后面的游戏画面
       event.stopImmediatePropagation()
+      if (event.type === 'keyup') return // 按下时已处理,松开只拦住不再处理,否则一次按键会移动两次
       const key = keyOf(event)
       if (BACK_KEYS.has(key)) {
         event.preventDefault()
@@ -188,26 +201,80 @@ export function ParentSettings() {
     }
   }
 
+  const applyPayload = (payload: Record<string, any>) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    if (payload.ageBand && AGE_BANDS.some((band) => band.id === payload.ageBand)) setAgeBand(payload.ageBand)
+    if (payload.star) {
+      const star = payload.star
+      const nextPoints = Number(star.pointsPerRound) || 5
+      setUrl(star.url ?? '')
+      setPassword(star.password ?? '')
+      setPoints(String(nextPoints))
+      saveStarConfig({ url: star.url ?? '', password: star.password ?? '', pointsPerRound: nextPoints })
+    }
+    if (payload.azure) {
+      const azure = payload.azure
+      setAzureEnabled(azure.enabled !== false)
+      setAzureRegion(azure.region ?? '')
+      setAzureVoice(azure.voice ?? '')
+      setAzureKey(azure.key ?? '')
+      saveAzureConfig({ enabled: azure.enabled !== false, region: azure.region ?? '', voice: azure.voice ?? '', key: azure.key ?? '' })
+    }
+  }
+
   const importCode = () => {
     try {
       const payload = JSON.parse(decodeURIComponent(escape(atob(code.trim()))))
       if (payload?.v !== 1) throw new Error('版本不对')
-      if (payload.star) {
-        setUrl(payload.star.url ?? '')
-        setPassword(payload.star.password ?? '')
-        setPoints(String(payload.star.pointsPerRound ?? 5))
-        saveStarConfig({ url: payload.star.url ?? '', password: payload.star.password ?? '', pointsPerRound: Number(payload.star.pointsPerRound) || 5 })
-      }
-      if (payload.azure) {
-        setAzureEnabled(payload.azure.enabled !== false)
-        setAzureRegion(payload.azure.region ?? '')
-        setAzureVoice(payload.azure.voice ?? '')
-        setAzureKey(payload.azure.key ?? '')
-        saveAzureConfig({ enabled: payload.azure.enabled !== false, region: payload.azure.region ?? '', voice: payload.azure.voice ?? '', key: payload.azure.key ?? '' })
-      }
+      applyPayload(payload)
       setCodeStatus('已导入并保存，可以点“测试朗读”或“连接并选择孩子”了。')
     } catch {
       setCodeStatus('配置码不对，请重新复制完整的一串。')
+    }
+  }
+
+  const stopScan = () => {
+    stopScanRef.current()
+    stopScanRef.current = () => {}
+    setScanUrl('')
+    setScanQr('')
+  }
+
+  const startScan = async () => {
+    if (scanUrl) {
+      stopScan()
+      setScanStatus('')
+      return
+    }
+    if (!Capacitor.isNativePlatform()) {
+      setScanStatus('只有安装在电视/手机上的 App 才能扫码设置。')
+      return
+    }
+    setScanStatus('正在准备二维码…')
+    try {
+      const star = getStarConfig()
+      const azure = getAzureConfig()
+      const current = {
+        ageBand,
+        star: { url: url.trim() || star.url, password: password || star.password, pointsPerRound: parsedPoints },
+        azure: { enabled: azureEnabled, region: azureRegion || azure.region, voice: azureVoice || azure.voice, key: azureKey || azure.key },
+      }
+      const handle = await ScanSetup.addListener('setup', (data) => {
+        applyPayload(data)
+        setScanStatus('手机已发送，设置已保存。')
+      })
+      const { url: address } = await ScanSetup.start({ config: JSON.stringify(current) })
+      stopScanRef.current = () => {
+        void handle.remove()
+        void ScanSetup.stop()
+      }
+      const qr = qrcode(0, 'M')
+      qr.addData(address)
+      qr.make()
+      setScanQr(qr.createDataURL(6, 12))
+      setScanUrl(address)
+      setScanStatus('用手机相机或微信扫一扫（手机要和电视在同一个 Wi-Fi）。')
+    } catch (error) {
+      setScanStatus(`无法开启扫码设置：${error instanceof Error ? error.message : '未知错误'}`)
     }
   }
 
@@ -240,6 +307,22 @@ export function ParentSettings() {
             ))}
           </div>
           <p>{AGE_BANDS.find((band) => band.id === ageBand)?.hint}</p>
+        </section>
+
+        <section>
+          <h3>手机扫码设置（推荐）</h3>
+          <div className="parent-settings__row">
+            <button data-nav className={scanUrl ? 'is-active' : ''} onClick={() => void startScan()}>
+              {scanUrl ? '关闭二维码' : '显示二维码'}
+            </button>
+          </div>
+          {scanQr && (
+            <div style={{ textAlign: 'center' }}>
+              <img src={scanQr} alt="扫码设置二维码" style={{ width: 220, height: 220, imageRendering: 'pixelated', background: '#fff', padding: 8, borderRadius: 8 }} />
+              <p style={{ wordBreak: 'break-all' }}>{scanUrl}</p>
+            </div>
+          )}
+          <p>{scanStatus || '手机扫码后在手机上填星星屋地址、Azure Key 等，点“发送到电视”就自动保存，不用遥控器打字。'}</p>
         </section>
 
         <section>

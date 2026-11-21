@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>星芽奇旅 · 手机设置</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif; background: #fff8ec; color: #314b59; }
+  h1 { font-size: 22px; margin: 4px 0 2px; }
+  p.sub { margin: 0 0 14px; color: #6d7f88; font-size: 14px; }
+  section { background: #fff; border-radius: 16px; padding: 14px 14px 6px; margin-bottom: 14px; box-shadow: 0 2px 8px rgba(80, 60, 30, 0.08); }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  label { display: block; font-size: 14px; margin-bottom: 12px; }
+  input, select { display: block; width: 100%; margin-top: 6px; padding: 12px; font-size: 16px; border: 1px solid #d8dee2; border-radius: 10px; background: #fff; color: #314b59; }
+  .row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 15px; }
+  .row input { width: 22px; height: 22px; margin: 0; }
+  button { width: 100%; padding: 14px; font-size: 18px; font-weight: 700; color: #fff; background: #e9733a; border: 0; border-radius: 12px; }
+  button:disabled { opacity: 0.6; }
+  #msg { margin: 12px 0 24px; text-align: center; font-size: 15px; min-height: 22px; }
+  .ok { color: #2f9e5f; } .err { color: #d6455d; }
+</style>
+</head>
+<body>
+<h1>星芽奇旅 · 手机设置</h1>
+<p class="sub">在这里填好，点“发送到电视”，电视会自动保存。</p>
+
+<section>
+  <h2>孩子的年龄档</h2>
+  <label>
+    <select id="ageBand">
+      <option value="toddler">3 岁</option>
+      <option value="preschool">4-5 岁</option>
+      <option value="senior">6-7 岁</option>
+    </select>
+  </label>
+</section>
+
+<section>
+  <h2>星星屋积分</h2>
+  <label>星星屋地址<input id="starUrl" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="例如 https://star.example.com" /></label>
+  <label>家庭密码<input id="starPassword" type="text" autocapitalize="off" autocomplete="off" /></label>
+  <label>每答完一轮加几分<input id="starPoints" inputmode="numeric" /></label>
+</section>
+
+<section>
+  <h2>微软朗读（Azure）</h2>
+  <div class="row"><input id="azureEnabled" type="checkbox" /><span>开启微软朗读</span></div>
+  <label>区域（例如 japaneast）<input id="azureRegion" autocapitalize="off" autocomplete="off" /></label>
+  <label>中文音色（可留空）<input id="azureVoice" autocapitalize="off" autocomplete="off" placeholder="zh-CN-XiaoxiaoNeural" /></label>
+  <label>Key<input id="azureKey" type="text" autocapitalize="off" autocomplete="off" /></label>
+</section>
+
+<button id="send">发送到电视</button>
+<div id="msg"></div>
+
+<script>
+(function () {
+  var token = (location.search.match(/[?&]t=([0-9a-f]+)/) || [])[1] || '';
+  var $ = function (id) { return document.getElementById(id); };
+  var msg = $('msg');
+
+  function say(text, ok) { msg.textContent = text; msg.className = ok ? 'ok' : 'err'; }
+
+  function fill(config) {
+    config = config || {};
+    var star = config.star || {}, azure = config.azure || {};
+    if (config.ageBand) $('ageBand').value = config.ageBand;
+    $('starUrl').value = star.url || '';
+    $('starPassword').value = star.password || '';
+    $('starPoints').value = star.pointsPerRound != null ? star.pointsPerRound : 5;
+    $('azureEnabled').checked = azure.enabled !== false;
+    $('azureRegion').value = azure.region || '';
+    $('azureVoice').value = azure.voice || '';
+    $('azureKey').value = azure.key || '';
+  }
+
+  fetch('/config?t=' + token).then(function (r) { return r.json(); }).then(fill).catch(function () {
+    say('读取电视上的当前设置失败，可以直接填写后发送。', false);
+  });
+
+  $('send').onclick = function () {
+    var button = $('send');
+    button.disabled = true;
+    say('正在发送…', true);
+    var payload = {
+      ageBand: $('ageBand').value,
+      star: { url: $('starUrl').value.trim(), password: $('starPassword').value, pointsPerRound: Number($('starPoints').value) || 5 },
+      azure: { enabled: $('azureEnabled').checked, region: $('azureRegion').value.trim(), voice: $('azureVoice').value.trim(), key: $('azureKey').value.trim() }
+    };
+    fetch('/save?t=' + token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (data && data.ok) say('已发送，电视上已保存。可以关掉这个页面了。', true);
+        else say('电视没有收到，请重新扫码再试。', false);
+      })
+      .catch(function () { say('发送失败，请确认手机和电视在同一个 Wi-Fi，并重新扫码。', false); })
+      .then(function () { button.disabled = false; });
+  };
+})();
+</script>
+</body>
+</html>

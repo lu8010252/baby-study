@@ -1,7 +1,7 @@
 {
   "name": "kids-learning-games",
   "private": true,
-  "version": "1.1.10",
+  "version": "1.1.11",
   "description": "Offline learning adventures and gentle games for children aged 3 to 6.",
   "author": "tamakiramimy",
   "type": "module",
@@ -32,6 +32,7 @@
     "abortcontroller-polyfill": "^1.7.8",
     "howler": "^2.2.4",
     "phaser": "^3.80.1",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "resize-observer-polyfill": "^1.5.1",
