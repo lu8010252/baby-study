@@ -4,10 +4,12 @@
 // 网络不通时先排队,下次有网自动补发;同一个 extId 重发不会重复加分。
 // 注意:Android 版靠 CapacitorHttp 走原生请求才能访问局域网/任意域名(见 capacitor.config.ts)。
 
+import { Capacitor, CapacitorHttp } from '@capacitor/core'
+
 const CONFIG_KEY = 'xingya-star-house'
 const QUEUE_KEY = 'xingya-star-house-queue'
 const MAX_QUEUE = 300
-const TIMEOUT_MS = 8000
+const TIMEOUT_MS = 12000
 
 export interface StarConfig {
   enabled: boolean
@@ -113,6 +115,51 @@ let flushing: Promise<void> | null = null
 
 class NetworkError extends Error {}
 
+function describeNetworkError(message: string) {
+  const text = message || '连接失败'
+  if (/resolve host|ENOTFOUND|UnknownHost/i.test(text)) return `域名解析失败，这台设备连不上这个地址（${text}）`
+  if (/timed? ?out|timeout/i.test(text)) return `连接超时，请检查网络或地址（${text}）`
+  if (/SSL|certificate|trust anchor|handshake/i.test(text)) return `证书校验失败，请检查这台设备的日期时间是否正确（${text}）`
+  if (/refused|unreachable|ECONN/i.test(text)) return `连接被拒绝，请检查地址和端口（${text}）`
+  return text
+}
+
+// Android 版走原生请求(不受跨域限制,旧 WebView 也稳);网页版用 fetch。
+// 注意:旧 WebView(极米安卓 8)没有 AbortController,必须先判断再用。
+async function rawRequest(url: string, method: string, headers: Record<string, string>, body: unknown): Promise<{ status: number; text: string }> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const response = await CapacitorHttp.request({
+        url,
+        method,
+        headers,
+        data: body,
+        connectTimeout: TIMEOUT_MS,
+        readTimeout: TIMEOUT_MS,
+      })
+      const data = response.data
+      return { status: response.status, text: typeof data === 'string' ? data : JSON.stringify(data ?? null) }
+    } catch (error) {
+      throw new NetworkError(describeNetworkError(error instanceof Error ? error.message : String(error)))
+    }
+  }
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = window.setTimeout(() => controller?.abort(), TIMEOUT_MS)
+  try {
+    const response = await fetch(url, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller?.signal,
+    })
+    return { status: response.status, text: await response.text() }
+  } catch (error) {
+    throw new NetworkError(describeNetworkError(error instanceof Error ? error.message : '连接失败'))
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
 async function call(config: StarConfig, path: string, init: { method: string; body?: unknown; auth?: boolean }) {
   const base = baseUrl(config.url)
   if (!base) throw new Error('还没填星星屋地址')
@@ -122,35 +169,20 @@ async function call(config: StarConfig, path: string, init: { method: string; bo
     headers['x-token'] = token
     headers['x-from'] = 'app'
   }
-  const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), TIMEOUT_MS)
-  let response: Response
-  try {
-    response = await fetch(`${base}${path}`, {
-      method: init.method,
-      headers,
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: controller.signal,
-    })
-  } catch (error) {
-    throw new NetworkError(error instanceof Error ? error.message : '连接失败')
-  } finally {
-    window.clearTimeout(timer)
-  }
-  if (response.status === 401 && init.auth !== false) {
+  const { status, text } = await rawRequest(`${base}${path}`, init.method, headers, init.body)
+  if (status === 401 && init.auth !== false) {
     token = null
     throw new Error('密码不对或登录失效')
   }
-  const text = await response.text()
   let data: unknown = null
   try {
     data = text ? JSON.parse(text) : null
   } catch {
     data = null
   }
-  if (!response.ok) {
+  if (status < 200 || status >= 300) {
     const message = (data as { error?: string } | null)?.error
-    throw new Error(message || `星星屋返回 ${response.status}`)
+    throw new Error(message || `星星屋返回 ${status}`)
   }
   return data
 }

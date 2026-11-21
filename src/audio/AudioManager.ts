@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { QueueStrategy, TextToSpeech } from '@capacitor-community/text-to-speech'
-import { isAzureReady, synthesizeAzure } from './azureTts'
+import { isAzureReady, setLastAzureError, synthesizeAzure } from './azureTts'
 
 export type SoundEffect = 'tap' | 'collect' | 'hit' | 'correct' | 'wrong' | 'success' | 'fail' | 'move' | 'drop' | 'rotate' | 'clear' | 'storm' | 'boost'
 
@@ -361,7 +361,8 @@ export class AudioManager {
       const source = await synthesizeAzure(text, language, rate)
       if (request !== this.speechRequest || this.muted) return true
       this.stopClip()
-      await this.playSource(source)
+      const played = await this.playSource(source)
+      if (!played) setLastAzureError('声音已拿到，但这台设备播放失败')
       if (request === this.speechRequest) this.speaking = false
       return true
     } catch (error) {

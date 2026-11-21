@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AGE_BANDS } from '../config/ageBands'
 import { audioManager } from '../audio/AudioManager'
-import { getAzureConfig, saveAzureConfig } from '../audio/azureTts'
+import { getAzureConfig, getLastAzureError, saveAzureConfig } from '../audio/azureTts'
 import { useGameStore } from '../store/gameStore'
 import {
   fetchChildren,
@@ -13,6 +13,18 @@ import {
 } from '../sync/starHouse'
 
 const BACK_KEYS = new Set(['Escape', 'GoBack', 'BrowserBack'])
+const OK_KEYS = new Set(['Enter', 'NumpadEnter', 'Select', 'OK'])
+
+// 电视遥控器在旧 WebView 里 key 可能是空的,按键码兜底(安卓:19上 20下 21左 22右 23中 66回车)
+function keyOf(event: KeyboardEvent) {
+  const code = event.keyCode
+  if (code === 19) return 'ArrowUp'
+  if (code === 20) return 'ArrowDown'
+  if (code === 21) return 'ArrowLeft'
+  if (code === 22) return 'ArrowRight'
+  if (code === 23 || code === 66 || code === 13) return 'Enter'
+  return event.key
+}
 
 // 家长设置:年龄档 + 星星屋积分对接。遥控器上下键在各项间移动,确认键点按钮,
 // 输入框里用电视输入法或手机扫码输入,方向键上下仍可换项。
@@ -37,6 +49,8 @@ export function ParentSettings() {
   const [azureVoice, setAzureVoice] = useState('')
   const [azureKey, setAzureKey] = useState('')
   const [azureStatus, setAzureStatus] = useState('')
+  const [code, setCode] = useState('')
+  const [codeStatus, setCodeStatus] = useState('')
 
   useEffect(() => {
     if (!open) return
@@ -64,7 +78,8 @@ export function ParentSettings() {
     const onKey = (event: KeyboardEvent) => {
       // 设置页开着时,按键只给设置页,不能漏给后面的游戏画面
       event.stopImmediatePropagation()
-      if (BACK_KEYS.has(event.key)) {
+      const key = keyOf(event)
+      if (BACK_KEYS.has(key)) {
         event.preventDefault()
         setOpen(false)
         return
@@ -73,11 +88,17 @@ export function ParentSettings() {
       const current = items.indexOf(document.activeElement as HTMLElement)
       const inInput = document.activeElement instanceof HTMLInputElement
       let step = 0
-      if (event.key === 'ArrowDown') step = 1
-      else if (event.key === 'ArrowUp') step = -1
-      else if (!inInput && event.key === 'ArrowRight') step = 1
-      else if (!inInput && event.key === 'ArrowLeft') step = -1
-      else if (inInput && event.key === 'Enter') step = 1
+      if (key === 'ArrowDown') step = 1
+      else if (key === 'ArrowUp') step = -1
+      else if (!inInput && key === 'ArrowRight') step = 1
+      else if (!inInput && key === 'ArrowLeft') step = -1
+      else if (inInput && OK_KEYS.has(key)) step = 1
+      else if (!inInput && OK_KEYS.has(key) && document.activeElement instanceof HTMLButtonElement) {
+        // 遥控器确认键:自己点击当前按钮,不依赖 WebView 默认行为
+        event.preventDefault()
+        if (event.type === 'keydown' && !event.repeat) document.activeElement.click()
+        return
+      }
       if (step !== 0 && items.length > 0) {
         event.preventDefault()
         const next = (current + step + items.length) % items.length
@@ -100,7 +121,11 @@ export function ParentSettings() {
   const persist = (patch: Partial<ReturnType<typeof getStarConfig>> = {}) =>
     saveStarConfig({ url: url.trim(), password, pointsPerRound: parsedPoints, enabled, childId, childName, ...patch })
 
+  const focusSoon = (selector: string) =>
+    window.setTimeout(() => rootRef.current?.querySelector<HTMLElement>(selector)?.focus(), 60)
+
   const connect = async () => {
+    if (busy) return
     setBusy(true)
     setStatus('正在连接星星屋…')
     try {
@@ -108,6 +133,7 @@ export function ParentSettings() {
       const list = await fetchChildren(config)
       setChildren(list)
       setStatus(list.length > 0 ? '连接成功，请选择要加分的孩子。' : '连接成功，但星星屋里还没有孩子。')
+      if (list.length > 0) focusSoon('[data-child]')
     } catch (error) {
       setStatus(`连接失败：${error instanceof Error ? error.message : '未知错误'}`)
     } finally {
@@ -144,6 +170,45 @@ export function ParentSettings() {
     persistAzure()
     setStatus('已保存。')
     void flushQueue().then(() => setPending(getPendingCount()))
+  }
+
+  const makeCode = () => {
+    const star = getStarConfig()
+    const azure = getAzureConfig()
+    const payload = {
+      v: 1,
+      star: { url: url.trim() || star.url, password: password || star.password, pointsPerRound: parsedPoints },
+      azure: { enabled: azureEnabled, region: azureRegion || azure.region, voice: azureVoice || azure.voice, key: azureKey || azure.key },
+    }
+    try {
+      setCode(btoa(unescape(encodeURIComponent(JSON.stringify(payload)))))
+      setCodeStatus('已生成，请复制上面这串字符。')
+    } catch {
+      setCodeStatus('生成失败')
+    }
+  }
+
+  const importCode = () => {
+    try {
+      const payload = JSON.parse(decodeURIComponent(escape(atob(code.trim()))))
+      if (payload?.v !== 1) throw new Error('版本不对')
+      if (payload.star) {
+        setUrl(payload.star.url ?? '')
+        setPassword(payload.star.password ?? '')
+        setPoints(String(payload.star.pointsPerRound ?? 5))
+        saveStarConfig({ url: payload.star.url ?? '', password: payload.star.password ?? '', pointsPerRound: Number(payload.star.pointsPerRound) || 5 })
+      }
+      if (payload.azure) {
+        setAzureEnabled(payload.azure.enabled !== false)
+        setAzureRegion(payload.azure.region ?? '')
+        setAzureVoice(payload.azure.voice ?? '')
+        setAzureKey(payload.azure.key ?? '')
+        saveAzureConfig({ enabled: payload.azure.enabled !== false, region: payload.azure.region ?? '', voice: payload.azure.voice ?? '', key: payload.azure.key ?? '' })
+      }
+      setCodeStatus('已导入并保存，可以点“测试朗读”或“连接并选择孩子”了。')
+    } catch {
+      setCodeStatus('配置码不对，请重新复制完整的一串。')
+    }
   }
 
   const toggleEnabled = () => {
@@ -192,7 +257,7 @@ export function ParentSettings() {
             <input data-nav value={points} onChange={(event) => setPoints(event.target.value)} inputMode="numeric" />
           </label>
           <div className="parent-settings__row">
-            <button data-nav onClick={() => void connect()} disabled={busy}>连接并选择孩子</button>
+            <button data-nav onClick={() => void connect()} aria-busy={busy}>{busy ? '正在连接…' : '连接并选择孩子'}</button>
             <button data-nav className={enabled ? 'is-active' : ''} onClick={toggleEnabled}>
               {enabled ? '积分同步：已开启' : '积分同步：已关闭'}
             </button>
@@ -200,7 +265,7 @@ export function ParentSettings() {
           {children.length > 0 && (
             <div className="parent-settings__row">
               {children.map((child) => (
-                <button key={child.id} data-nav className={child.id === childId ? 'is-active' : ''} onClick={() => choose(child)}>
+                <button key={child.id} data-nav data-child className={child.id === childId ? 'is-active' : ''} onClick={() => choose(child)}>
                   {child.name} · {child.points} 分
                 </button>
               ))}
@@ -232,7 +297,21 @@ export function ParentSettings() {
             </button>
             <button data-nav onClick={() => void testAzure()}>测试朗读</button>
           </div>
-          <p>{azureStatus || '电视没有中文语音时，填好 Key 就能读题；读不出来时才会退回系统语音。'}</p>
+          <p>{azureStatus || '电视没有中文语音时，填好 Key 就能读题；读不出来时才会退回系统语音。每台设备要各自填一次，或用下面的配置码搬家。'}</p>
+          {!azureStatus && getLastAzureError() && <p>上次读题失败原因：{getLastAzureError()}</p>}
+        </section>
+
+        <section>
+          <h3>配置码（换设备免重填）</h3>
+          <div className="parent-settings__row">
+            <button data-nav onClick={makeCode}>生成配置码</button>
+            <button data-nav onClick={importCode}>导入配置码</button>
+          </div>
+          <label>
+            配置码（在手机上生成后复制，到电视上粘贴/扫码输入，再点“导入配置码”）
+            <input data-nav value={code} onChange={(event) => setCode(event.target.value)} autoCapitalize="off" />
+          </label>
+          <p>{codeStatus || '配置码里包含星星屋地址/密码和 Azure Key，只发给自己的设备。'}</p>
         </section>
 
         {status && <p className="parent-settings__status">{status}</p>}

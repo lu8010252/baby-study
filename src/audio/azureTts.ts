@@ -26,6 +26,23 @@ const DEFAULT_CONFIG: AzureTtsConfig = {
 const ENGLISH_VOICE = 'en-US-JennyNeural'
 
 const cache = new Map<string, string>()
+let lastError = ''
+
+/** 最近一次 Azure 朗读失败的原因(设置页显示,方便排查电视上没声音)。 */
+export function getLastAzureError() {
+  return lastError
+}
+export function setLastAzureError(message: string) {
+  lastError = message
+}
+
+function describeError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error)
+  if (/resolve host|ENOTFOUND|UnknownHost/i.test(message)) return `连不上 Azure，域名解析失败（${message}）`
+  if (/timed? ?out|timeout/i.test(message)) return `连 Azure 超时（${message}）`
+  if (/SSL|certificate|trust anchor|handshake/i.test(message)) return `证书校验失败，请检查这台设备的日期时间（${message}）`
+  return message
+}
 
 export function getAzureConfig(): AzureTtsConfig {
   try {
@@ -123,8 +140,19 @@ function describeStatus(status: number) {
 
 /** 合成一句话,返回可直接给 Audio 播放的 data: 地址。同一句话重复读会走缓存。 */
 export async function synthesizeAzure(text: string, language: string, rate: number): Promise<string> {
+  try {
+    const source = await synthesizeAzureInner(text, language, rate)
+    lastError = ''
+    return source
+  } catch (error) {
+    lastError = describeError(error)
+    throw new Error(lastError)
+  }
+}
+
+async function synthesizeAzureInner(text: string, language: string, rate: number): Promise<string> {
   const config = getAzureConfig()
-  if (!isAzureReady(config)) throw new Error('还没有填 Azure Key')
+  if (!isAzureReady(config)) throw new Error('这台设备还没填 Azure Key(每台设备要各自填一次)')
   const isEnglish = language.toLowerCase().startsWith('en')
   const voice = isEnglish ? ENGLISH_VOICE : (config.voice || DEFAULT_CONFIG.voice)
   const cacheKey = `${voice}|${rate.toFixed(2)}|${text}`
