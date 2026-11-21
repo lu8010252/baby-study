@@ -82,9 +82,6 @@ export class LearningHubScene extends Phaser.Scene {
     })
     this.selectedIndex = Math.min(this.selectedIndex, Math.max(0, this.cards.length - 1))
 
-    this.add.text(width / 2, height - 22, '方向键选择 · 确认进入 · 往上可切换年龄档', {
-      fontSize: '15px', color: '#A58B6B', fontFamily: FONT,
-    }).setOrigin(0.5)
 
     this.cleanupInput = inputManager.onInput((action) => this.handleInput(action))
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {

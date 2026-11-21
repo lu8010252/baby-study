@@ -40,7 +40,7 @@ export class PoemReaderScene extends Phaser.Scene {
 
   create() {
     inputManager.setControlProfile(CONTROL_PROFILES.navigation)
-    const { width, height } = this.scale
+    const { width } = this.scale
     const band = useGameStore.getState().ageBand
     this.poems = POEMS.slice(0, bandAtLeast(band, 'senior') ? 14 : bandAtLeast(band, 'preschool') ? 10 : 6)
     this.cameras.main.setBackgroundColor('#FFFFFF')
@@ -66,9 +66,6 @@ export class PoemReaderScene extends Phaser.Scene {
       fontSize: '26px', color: '#FFFFFF', fontFamily: FONT, fontStyle: 'bold',
       backgroundColor: '#7C5CBF', padding: { x: 32, y: 12 },
     }).setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerdown', () => this.startQuiz())
-    this.add.text(width / 2, height - 14, '左右键换诗 · 确认键朗读 · 下键去考一考', {
-      fontSize: '14px', color: '#8AA0AB', fontFamily: FONT,
-    }).setOrigin(0.5)
 
     this.cleanupInput = inputManager.onInput((action) => this.handleInput(action))
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {

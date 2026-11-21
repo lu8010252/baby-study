@@ -94,7 +94,7 @@ export class CardBrowseScene extends Phaser.Scene {
 
   create() {
     inputManager.setControlProfile(CONTROL_PROFILES.navigation)
-    const { width, height } = this.scale
+    const { width } = this.scale
     const module = getLearningModule(this.moduleId)
     this.cards = buildCards(this.kind, useGameStore.getState().ageBand)
     this.cameras.main.setBackgroundColor('#FFFFFF')
@@ -122,9 +122,6 @@ export class CardBrowseScene extends Phaser.Scene {
       fontSize: '28px', color: '#FFFFFF', fontFamily: FONT, fontStyle: 'bold',
       backgroundColor: module.accentHex, padding: { x: 36, y: 16 },
     }).setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerdown', () => this.startQuiz())
-    this.add.text(width / 2, height - 24, '左右键翻页 · 确认键再听一遍 · 下键去考一考', {
-      fontSize: '15px', color: '#8AA0AB', fontFamily: FONT,
-    }).setOrigin(0.5)
 
     this.cleanupInput = inputManager.onInput((action) => this.handleInput(action))
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {

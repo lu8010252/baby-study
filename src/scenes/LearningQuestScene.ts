@@ -69,9 +69,6 @@ export class LearningQuestScene extends Phaser.Scene {
       padding: { x: 18, y: 10 },
     }).setOrigin(0.5).setInteractive({ useHandCursor: true })
     this.listenButton.on('pointerdown', () => this.playCurrentQuestion())
-    this.add.text(width / 2, height - 22, '左右键选答案 · 确认作答 · 往上可选“听一听”重听题目', {
-      fontSize: '15px', color: '#8AA0AB', fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif',
-    }).setOrigin(0.5)
 
     this.imageDisplay = this.add.image(width / 2, 245, 'star')
       .setDisplaySize(156, 156)
